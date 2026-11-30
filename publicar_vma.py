@@ -49,7 +49,7 @@ CSV_PROD = BASE / "ProductividadGenerico.csv"
 # si se agrega una faena, tocar los dos.
 FAENA_ID = {'M1.1': 'faena-m1-1', 'M1.2': 'faena-m1-2', 'M1.3': 'faena-m1-3',
             'M1.4': 'faena-m1-4', 'M5': 'faena-m5', 'M7': 'faena-m7',
-            'M9': 'faena-m9', 'M11': 'faena-m11'}
+            'M9': 'faena-m9', 'M11': 'faena-m11', 'M17': 'faena-m17'}
 
 # Techo del CHECK de la tabla. Un VMA sobre esto es un dato roto, no un árbol grande: se
 # descarta en vez de mandarlo y que el insert reviente entero.

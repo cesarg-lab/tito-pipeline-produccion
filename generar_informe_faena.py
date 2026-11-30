@@ -28,7 +28,7 @@ from generar_tablero_faena import (
 )
 
 BASE = Path(__file__).parent
-FAENA_ORDER = ['M1.1','M1.2','M1.3','M1.4','M5','M7','M9','M11']
+FAENA_ORDER = ['M1.1','M1.2','M1.3','M1.4','M5','M7','M9','M11','M17']
 
 # Código de salida cuando el CMMS RECHAZA la credencial (401/403). run_pipeline.sh lo
 # distingue de cualquier otra falla del informe.
@@ -45,7 +45,7 @@ EXIT_CMMS_AUTH = 3
 # (grupos 'aereo' / 'terrestre') — si cambia allá, cambiar acá.
 ZONAS = {
     'Aereo':     ['M5', 'M7', 'M9', 'M11'],
-    'Terrestre': ['M1.1', 'M1.2', 'M1.3', 'M1.4'],
+    'Terrestre': ['M1.1', 'M1.2', 'M1.3', 'M1.4', 'M17'],
 }
 
 # ── CSS extra del informe (encima del CSS del tablero) ──────────────────────
@@ -2390,7 +2390,7 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
 
 # Faena (código NOC) → faena_id del CMMS (nodos_activos.parentId / avance_faena.faena_id).
 FAENA_ID = {'M1.1':'faena-m1-1','M1.2':'faena-m1-2','M1.3':'faena-m1-3','M1.4':'faena-m1-4',
-            'M5':'faena-m5','M7':'faena-m7','M9':'faena-m9','M11':'faena-m11'}
+            'M5':'faena-m5','M7':'faena-m7','M9':'faena-m9','M11':'faena-m11','M17':'faena-m17'}
 
 def datos_cmms():
     """Trae del CMMS (Supabase) lo que el NOC no sabe y el terreno declara, vía RPC de solo

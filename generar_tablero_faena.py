@@ -15,10 +15,10 @@ from pathlib import Path
 import pandas as pd, numpy as np
 
 BASE = Path(__file__).parent
-TEAM_MAP = {'S123':'M1.1','S58':'M1.2','S223':'M1.3','S246':'M1.4','MG5':'M5','TEA02':'M7','TEA08':'M9','T125':'M11','TEA30':'M1.3'}
-NOMBRE = {'M1.1':'Millalemu 1.1','M1.2':'Millalemu 1.2','M1.3':'Millalemu 1.3','M1.4':'Millalemu 1.4','M5':'Millalemu 5','M7':'Millalemu 7','M9':'Millalemu 9','M11':'Millalemu 11'}
+TEAM_MAP = {'S123':'M1.1','S58':'M1.2','S223':'M1.3','S246':'M1.4','MG5':'M5','TEA02':'M7','TEA08':'M9','T125':'M11','TEA30':'M1.3','M17':'M17'}
+NOMBRE = {'M1.1':'Millalemu 1.1','M1.2':'Millalemu 1.2','M1.3':'Millalemu 1.3','M1.4':'Millalemu 1.4','M5':'Millalemu 5','M7':'Millalemu 7','M9':'Millalemu 9','M11':'Millalemu 11','M17':'Millalemu 17'}
 ESP = {'PIRA':'Pino radiata','EUGL':'Euca globulus','EUNI':'Euca nitens'}
-METAS_DEFAULT = {'M1.1':8000,'M1.2':6200,'M1.3':6200,'M1.4':6000,'M5':6000,'M7':8000,'M9':7000,'M11':6000}
+METAS_DEFAULT = {'M1.1':8000,'M1.2':6200,'M1.3':6200,'M1.4':6000,'M5':6000,'M7':8000,'M9':7000,'M11':6000,'M17':1500}
 USO, HDISP = 0.90, 10.5
 TR=[0,.15,.25,.35,.50,.75,9]; LB=['<0,15','0,15-0,25','0,25-0,35','0,35-0,50','0,50-0,75','>0,75']
 
@@ -54,9 +54,10 @@ def metas_excel():
             from openpyxl import load_workbook
             wb=load_workbook(str(xl),data_only=True)
             if "CONFIGURACIÓN" in wb.sheetnames:
-                ws=wb["CONFIGURACIÓN"]; teams=['M1.1','M1.2','M1.3','M1.4','M5','M7','M9','M11']
-                for i,t in enumerate(teams):
-                    v=ws.cell(24+i,5).value
+                ws=wb["CONFIGURACIÓN"]; teams=['M1.1','M1.2','M1.3','M1.4','M5','M7','M9','M11','M17']
+                _fila={str(ws.cell(r, 2).value).strip(): r for r in range(24, 45) if ws.cell(r, 2).value}
+                for t in teams:  # por NOMBRE (no posición: tras la última faena está el TOTAL)
+                    v=ws.cell(_fila[NOMBRE[t]],5).value if NOMBRE[t] in _fila else None
                     if v: m[t]=float(v)
             wb.close()
         except Exception as e: print(f"⚠️  metas Excel: {e}; uso defaults")
@@ -84,10 +85,11 @@ def metas_procesos():
         wb = load_workbook(str(xl), data_only=True)
         if "CONFIGURACIÓN" in wb.sheetnames:
             ws = wb["CONFIGURACIÓN"]
-            teams = ['M1.1','M1.2','M1.3','M1.4','M5','M7','M9','M11']
-            for i, t in enumerate(teams):
+            teams = ['M1.1','M1.2','M1.3','M1.4','M5','M7','M9','M11','M17']
+            _fila = {str(ws.cell(r, 2).value).strip(): r for r in range(24, 45) if ws.cell(r, 2).value}
+            for t in teams:  # por NOMBRE (no posición)
                 for proc, col in procesos.items():
-                    v = ws.cell(24+i, col).value
+                    v = ws.cell(_fila[NOMBRE[t]], col).value if NOMBRE[t] in _fila else None
                     out.setdefault(t, {})[proc] = float(v) if v else None
         wb.close()
     except Exception as e:
@@ -205,7 +207,7 @@ def html_tablas(cell, metas, cap, teo, d):
         if hay and tec in BIBLIO:
             gen+=f"<div class=biblio><b>📖 Referencia bibliográfica ({TECN.get(tec,tec)}):</b> {BIBLIO[tec]}</div>"
     # ---------- VISTAS POR FAENA (solo los datos de esa faena) ----------
-    faenas=[f for f in ['M1.1','M1.2','M1.3','M1.4','M5','M7','M9','M11'] if f in set(d.faena)]
+    faenas=[f for f in ['M1.1','M1.2','M1.3','M1.4','M5','M7','M9','M11','M17'] if f in set(d.faena)]
     fv=""
     for fa in faenas:
         df=d[d.faena==fa]
@@ -324,7 +326,7 @@ def main():
     # capacidad = trozado p90 del mes por faena
     mes=g.dia.str[:7].max(); gm=g[g.dia.str[:7]==mes]
     cap={fa:round(x.m3.quantile(.90)) for fa,x in gm.groupby('faena')}
-    faenas=[f for f in ['M1.1','M1.2','M1.3','M1.4','M5','M7','M9','M11'] if f in set(g.faena)]
+    faenas=[f for f in ['M1.1','M1.2','M1.3','M1.4','M5','M7','M9','M11','M17'] if f in set(g.faena)]
     sheets=""
     for fa in faenas:
         sheets+=tablero(fa,g,cell,metas.get(fa,METAS_DEFAULT.get(fa,0)),cap.get(fa))

@@ -25,9 +25,10 @@ from normalizar_produccion import normalizar, dia_en_curso  # noqa: E402
 TEAM_MAP = {
     'S123':'M1.1','S58':'M1.2','S223':'M1.3','S246':'M1.4',
     'MG5':'M5','TEA02':'M7','TEA08':'M9','T125':'M11','TEA30':'M1.3',
+    'M17':'M17',
 }
 GRUPOS = {
-    'general':   {'teams': ['M1.1','M1.2','M1.3','M1.4','M5','M7','M9','M11'],
+    'general':   {'teams': ['M1.1','M1.2','M1.3','M1.4','M5','M7','M9','M11','M17'],
                   'titulo': 'CONTROL DE COSECHA FORESTAL',
                   'subtitulo': 'Forestal Millalemu',
                   'output': 'resumen_diario.txt'},
@@ -35,7 +36,7 @@ GRUPOS = {
                   'titulo': 'MILLALEMU AÉREO',
                   'subtitulo': 'Cosecha Aérea · Forestal Millalemu',
                   'output': 'resumen_diario_aereo.txt'},
-    'terrestre': {'teams': ['M1.1','M1.2','M1.3','M1.4'],
+    'terrestre': {'teams': ['M1.1','M1.2','M1.3','M1.4','M17'],
                   'titulo': 'MILLALEMU TERRESTRE',
                   'subtitulo': 'Cosecha Terrestre · Forestal Millalemu',
                   'output': 'resumen_diario_terrestre.txt'},
@@ -52,7 +53,7 @@ SUBTITULO = GRUPOS[GRUPO]['subtitulo']
 OUTPUT = BASE_DIR / GRUPOS[GRUPO]['output']
 
 METAS = {'M1.1':8000,'M1.2':6200,'M1.3':6200,'M1.4':6000,
-         'M5':6000,'M7':8000,'M9':7000,'M11':6000}
+         'M5':6000,'M7':8000,'M9':7000,'M11':6000,'M17':1500}
 
 CLASIF = {
     # Mantención — falla / reparación / mantención de equipos
@@ -78,10 +79,11 @@ if EXCEL.exists():
         if "CONFIGURACIÓN" in wb.sheetnames:
             ws = wb["CONFIGURACIÓN"]
             team_list = ['Millalemu 1.1','Millalemu 1.2','Millalemu 1.3','Millalemu 1.4',
-                         'Millalemu 5','Millalemu 7','Millalemu 9','Millalemu 11']
+                         'Millalemu 5','Millalemu 7','Millalemu 9','Millalemu 11','Millalemu 17']
             abrev_map = {t: t.replace('Millalemu ', 'M') for t in team_list}
-            for i, t in enumerate(team_list):
-                v = ws.cell(24 + i, 5).value
+            _fila = {str(ws.cell(r, 2).value).strip(): r for r in range(24, 45) if ws.cell(r, 2).value}
+            for t in team_list:  # por NOMBRE (no posición: tras la última faena está el TOTAL)
+                v = ws.cell(_fila[t], 5).value if t in _fila else None
                 if v: METAS[abrev_map[t]] = float(v)
         wb.close()
     except Exception:
