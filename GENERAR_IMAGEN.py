@@ -27,17 +27,18 @@ TEAM_MAP = {
     'S123':'Millalemu 1.1','S58':'Millalemu 1.2','S223':'Millalemu 1.3',
     'S246':'Millalemu 1.4','MG5':'Millalemu 5','TEA02':'Millalemu 7',
     'TEA08':'Millalemu 9','T125':'Millalemu 11','TEA30':'Millalemu 1.3',
+    'M17':'Millalemu 17',
 }
 # Configuración de grupos
 GRUPOS = {
     'general':   {'teams': ['Millalemu 1.1','Millalemu 1.2','Millalemu 1.3','Millalemu 1.4',
-                           'Millalemu 5','Millalemu 7','Millalemu 9','Millalemu 11'],
+                           'Millalemu 5','Millalemu 7','Millalemu 9','Millalemu 11','Millalemu 17'],
                   'titulo': 'Control de Cosecha Forestal',
                   'output': 'grilla_produccion.png'},
     'aereo':     {'teams': ['Millalemu 5','Millalemu 7','Millalemu 9','Millalemu 11'],
                   'titulo': 'Millalemu Aéreo',
                   'output': 'grilla_produccion_aereo.png'},
-    'terrestre': {'teams': ['Millalemu 1.1','Millalemu 1.2','Millalemu 1.3','Millalemu 1.4'],
+    'terrestre': {'teams': ['Millalemu 1.1','Millalemu 1.2','Millalemu 1.3','Millalemu 1.4','Millalemu 17'],
                   'titulo': 'Millalemu Terrestre',
                   'output': 'grilla_produccion_terrestre.png'},
 }
@@ -72,13 +73,13 @@ CLASIF = {
 METAS_DEFAULT = {
     'Millalemu 1.1': 8000, 'Millalemu 1.2': 6200, 'Millalemu 1.3': 6200,
     'Millalemu 1.4': 6000, 'Millalemu 5': 6000, 'Millalemu 7': 8000,
-    'Millalemu 9': 7000, 'Millalemu 11': 6000
+    'Millalemu 9': 7000, 'Millalemu 11': 6000, 'Millalemu 17': 1500
 }
 METAS = dict(METAS_DEFAULT)
 
 # Orden canónico de equipos en el Excel (siempre son 8, índices fijos)
 _TEAMS_ORIGINAL = ['Millalemu 1.1','Millalemu 1.2','Millalemu 1.3','Millalemu 1.4',
-                   'Millalemu 5','Millalemu 7','Millalemu 9','Millalemu 11']
+                   'Millalemu 5','Millalemu 7','Millalemu 9','Millalemu 11','Millalemu 17']
 EXCEL = BASE_DIR / "Dashboard_CosechaForestal.xlsx"
 if EXCEL.exists():
     try:
@@ -86,8 +87,9 @@ if EXCEL.exists():
         wb = load_workbook(str(EXCEL), data_only=True)
         if "CONFIGURACIÓN" in wb.sheetnames:
             ws = wb["CONFIGURACIÓN"]
-            for i, t in enumerate(_TEAMS_ORIGINAL):
-                v = ws.cell(24 + i, 5).value
+            _fila = {str(ws.cell(r, 2).value).strip(): r for r in range(24, 45) if ws.cell(r, 2).value}
+            for t in _TEAMS_ORIGINAL:  # por NOMBRE (no posición: tras la última faena está el TOTAL)
+                v = ws.cell(_fila[t], 5).value if t in _fila else None
                 if v: METAS[t] = float(v)
         wb.close()
     except Exception:

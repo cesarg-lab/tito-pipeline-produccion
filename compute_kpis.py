@@ -24,19 +24,19 @@ BASE = Path(__file__).parent
 sys.path.insert(0, str(BASE))
 from normalizar_produccion import normalizar, dia_en_curso
 
-TEAM_MAP = {'S123':'M1.1','S58':'M1.2','S223':'M1.3','S246':'M1.4','MG5':'M5','TEA02':'M7','TEA08':'M9','T125':'M11','TEA30':'M1.3'}
-NOMBRE   = {'M1.1':'Millalemu 1.1','M1.2':'Millalemu 1.2','M1.3':'Millalemu 1.3','M1.4':'Millalemu 1.4','M5':'Millalemu 5','M7':'Millalemu 7','M9':'Millalemu 9','M11':'Millalemu 11'}
-TERRESTRE = {'M1.1','M1.2','M1.3','M1.4'}   # ZONA (para el display de tablas): Terrestre vs Aéreo
+TEAM_MAP = {'S123':'M1.1','S58':'M1.2','S223':'M1.3','S246':'M1.4','MG5':'M5','TEA02':'M7','TEA08':'M9','T125':'M11','TEA30':'M1.3','M17':'M17'}
+NOMBRE   = {'M1.1':'Millalemu 1.1','M1.2':'Millalemu 1.2','M1.3':'Millalemu 1.3','M1.4':'Millalemu 1.4','M5':'Millalemu 5','M7':'Millalemu 7','M9':'Millalemu 9','M11':'Millalemu 11','M17':'Millalemu 17'}
+TERRESTRE = {'M1.1','M1.2','M1.3','M1.4','M17'}   # ZONA (para el display de tablas): Terrestre vs Aéreo
 # TECNOLOGÍA (para el potencial): skidder/madereo vs torre. M7/M9/M5 son skidder aunque estén en zona aérea;
 # el único sistema distinto es M11 (torre). El potencial se compara solo dentro de la misma tecnología.
 GRUPO_TEC = {'M1.1':'Skidder','M1.2':'Skidder','M1.3':'Skidder','M1.4':'Skidder',
-             'M5':'Skidder','M7':'Skidder','M9':'Skidder','M11':'Torre'}
+             'M5':'Skidder','M7':'Skidder','M9':'Skidder','M11':'Torre','M17':'Skidder'}
 # Metas: mismo origen que GENERAR_HTML/GENERAR_RESUMEN (Excel CONFIGURACIÓN, celdas E24-E31),
 # con los mismos defaults, para que el cumplimiento calce EXACTO con el dashboard de producción.
-_TEAMS_FULL = ['Millalemu 1.1','Millalemu 1.2','Millalemu 1.3','Millalemu 1.4','Millalemu 5','Millalemu 7','Millalemu 9','Millalemu 11']
+_TEAMS_FULL = ['Millalemu 1.1','Millalemu 1.2','Millalemu 1.3','Millalemu 1.4','Millalemu 5','Millalemu 7','Millalemu 9','Millalemu 11','Millalemu 17']
 _ABR = {n: n.replace('Millalemu ', 'M') for n in _TEAMS_FULL}
 _METAS_NOMBRE = {'Millalemu 1.1':8000.0,'Millalemu 1.2':6200.0,'Millalemu 1.3':6200.0,'Millalemu 1.4':6000.0,
-                 'Millalemu 5':6000.0,'Millalemu 7':8000.0,'Millalemu 9':7000.0,'Millalemu 11':6000.0}
+                 'Millalemu 5':6000.0,'Millalemu 7':8000.0,'Millalemu 9':7000.0,'Millalemu 11':6000.0,'Millalemu 17':1500.0}
 _EXCEL_META = Path(__file__).parent / "Dashboard_CosechaForestal.xlsx"
 if _EXCEL_META.exists():
     try:
@@ -44,8 +44,9 @@ if _EXCEL_META.exists():
         _wb = load_workbook(str(_EXCEL_META), data_only=True)
         if "CONFIGURACIÓN" in _wb.sheetnames:
             _ws = _wb["CONFIGURACIÓN"]
-            for _i, _t in enumerate(_TEAMS_FULL):
-                _v = _ws.cell(24 + _i, 5).value
+            _fila = {str(_ws.cell(r, 2).value).strip(): r for r in range(24, 45) if _ws.cell(r, 2).value}
+            for _t in _TEAMS_FULL:  # por NOMBRE (no posición: tras la última faena está el TOTAL)
+                _v = _ws.cell(_fila[_t], 5).value if _t in _fila else None
                 if _v: _METAS_NOMBRE[_t] = float(_v)
         _wb.close()
     except Exception as _e:
@@ -212,7 +213,7 @@ def main():
     # Totales del mes en crudo: sumar los valores ya redondeados de cada faena (vol a 1 decimal,
     # proyección a 0) hacía que el mes cerrado cerrara 2-3 m³ arriba o abajo del acumulado.
     _sum_vol = _sum_proy = 0.0
-    for t in ['M1.1','M1.2','M1.3','M1.4','M5','M7','M9','M11']:
+    for t in ['M1.1','M1.2','M1.3','M1.4','M5','M7','M9','M11','M17']:
         d = prod_mes[prod_mes['Team'] == t]
         if len(d) == 0:
             continue

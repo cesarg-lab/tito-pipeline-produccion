@@ -35,6 +35,7 @@ TEAM_MAP = {
     'S123':'Millalemu 1.1','S58':'Millalemu 1.2','S223':'Millalemu 1.3',
     'S246':'Millalemu 1.4','MG5':'Millalemu 5','TEA02':'Millalemu 7',
     'TEA08':'Millalemu 9','T125':'Millalemu 11','TEA30':'Millalemu 1.3',
+    'M17':'Millalemu 17',
 }
 CLASIF = {
     1:'Mantención',2:'Mantención',3:'Mantención',4:'Mantención',5:'Mantención',
@@ -55,7 +56,7 @@ CLASIF = {
 # con 8.000; ponerlo acá haría que un --force los mostrara con la meta de sept.
 METAS = {'Millalemu 1.1':8000.0,'Millalemu 1.2':8000.0,'Millalemu 1.3':8000.0,
          'Millalemu 1.4':8000.0,'Millalemu 5':7000.0,'Millalemu 7':8060.0,
-         'Millalemu 9':10000.0,'Millalemu 11':6000.0}
+         'Millalemu 9':10000.0,'Millalemu 11':6000.0,'Millalemu 17':1500.0}
 MESES = ["","Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio",
          "Agosto","Septiembre","Octubre","Noviembre","Diciembre"]
 

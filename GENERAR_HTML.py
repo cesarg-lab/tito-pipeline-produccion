@@ -73,9 +73,10 @@ TEAM_MAP = {
     'S123':'Millalemu 1.1','S58':'Millalemu 1.2','S223':'Millalemu 1.3',
     'S246':'Millalemu 1.4','MG5':'Millalemu 5','TEA02':'Millalemu 7',
     'TEA08':'Millalemu 9','T125':'Millalemu 11','TEA30':'Millalemu 1.3',
+    'M17':'Millalemu 17',
 }
 TEAMS = ['Millalemu 1.1','Millalemu 1.2','Millalemu 1.3','Millalemu 1.4',
-         'Millalemu 5','Millalemu 7','Millalemu 9','Millalemu 11']
+         'Millalemu 5','Millalemu 7','Millalemu 9','Millalemu 11','Millalemu 17']
 CLASIF = {
     # Mantención — falla / reparación / mantención de equipos
     1:'Mantención',2:'Mantención',3:'Mantención',4:'Mantención',5:'Mantención',
@@ -96,7 +97,7 @@ EXCEL = os.path.join(BASE_DIR, "Dashboard_CosechaForestal.xlsx")
 METAS_DEFAULT = {
     'Millalemu 1.1': 8000.0, 'Millalemu 1.2': 6200.0, 'Millalemu 1.3': 6200.0,
     'Millalemu 1.4': 6000.0, 'Millalemu 5': 6000.0, 'Millalemu 7': 8000.0,
-    'Millalemu 9': 7000.0, 'Millalemu 11': 6000.0
+    'Millalemu 9': 7000.0, 'Millalemu 11': 6000.0, 'Millalemu 17': 1500.0
 }
 METAS = dict(METAS_DEFAULT)
 if os.path.exists(EXCEL):
@@ -105,8 +106,9 @@ if os.path.exists(EXCEL):
         wb_cfg = load_workbook(EXCEL, data_only=True)
         if "CONFIGURACIÓN" in wb_cfg.sheetnames:
             cfg_ws = wb_cfg["CONFIGURACIÓN"]
-            for i, t in enumerate(TEAMS):
-                v = cfg_ws.cell(24 + i, 5).value
+            _fila = {str(cfg_ws.cell(r, 2).value).strip(): r for r in range(24, 45) if cfg_ws.cell(r, 2).value}
+            for t in TEAMS:  # por NOMBRE: la fila siguiente a la última faena es el TOTAL
+                v = cfg_ws.cell(_fila[t], 5).value if t in _fila else None
                 if v: METAS[t] = float(v)
             print(f"📋 Metas leídas desde Excel: {METAS}")
         wb_cfg.close()

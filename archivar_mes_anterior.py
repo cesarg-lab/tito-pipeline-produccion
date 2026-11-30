@@ -32,12 +32,13 @@ TEAM_MAP = {
     'S123':'Millalemu 1.1','S58':'Millalemu 1.2','S223':'Millalemu 1.3',
     'S246':'Millalemu 1.4','MG5':'Millalemu 5','TEA02':'Millalemu 7',
     'TEA08':'Millalemu 9','T125':'Millalemu 11','TEA30':'Millalemu 1.3',
+    'M17':'Millalemu 17',
 }
 ORDEN = ['Millalemu 1.1','Millalemu 1.2','Millalemu 1.3','Millalemu 1.4',
-         'Millalemu 5','Millalemu 7','Millalemu 9','Millalemu 11']
+         'Millalemu 5','Millalemu 7','Millalemu 9','Millalemu 11','Millalemu 17']
 METAS_DEFAULT = {'Millalemu 1.1':8000,'Millalemu 1.2':6200,'Millalemu 1.3':6200,
                  'Millalemu 1.4':6000,'Millalemu 5':6000,'Millalemu 7':8000,
-                 'Millalemu 9':7000,'Millalemu 11':6000}
+                 'Millalemu 9':7000,'Millalemu 11':6000,'Millalemu 17':1500}
 MESES = ["","Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio",
          "Agosto","Septiembre","Octubre","Noviembre","Diciembre"]
 TM_HIST_CSV = BASE_DIR / "historico_tm_mensual.csv"
@@ -65,8 +66,9 @@ def metas_desde_excel():
             wb = load_workbook(str(excel), data_only=True)
             if "CONFIGURACIÓN" in wb.sheetnames:
                 ws = wb["CONFIGURACIÓN"]
-                for i, t in enumerate(ORDEN):
-                    v = ws.cell(24 + i, 5).value
+                _fila = {str(ws.cell(r, 2).value).strip(): r for r in range(24, 45) if ws.cell(r, 2).value}
+                for t in ORDEN:  # por NOMBRE (no posición: tras la última faena está el TOTAL)
+                    v = ws.cell(_fila[t], 5).value if t in _fila else None
                     if v:
                         metas[t] = float(v)
             wb.close()
