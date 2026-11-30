@@ -463,8 +463,13 @@ def generate():
     t(P + 0.02, y - 0.48,
       f"Forestal Millalemu · {MESES[MES]} {ANIO} · {DD}/{DM} días",
       fs=F_SUB + 1, c='#B0C4DE', ha='left')
-    t(P + 0.02, y - 0.68,
-      f"Datos al: {datetime.now().strftime('%d-%b-%Y')}" + (f" · Diésel proy. {fmt(proy_litros)} L" if proy_litros else ""), fs=F_SUB, c='#7B9DBF', ha='left')
+    t(P + 0.02, y - 0.66,
+      f"Datos al: {datetime.now().strftime('%d-%b-%Y')}", fs=F_SUB, c='#7B9DBF', ha='left')
+    # Diésel proyectado al cierre: en su propia línea, grande y destacado (gerencia lo pidió
+    # más visible; antes iba en letra chica gris al final de "Datos al").
+    if proy_litros:
+        t(P + 0.02, y - 0.87,
+          f"Diésel proy. {fmt(proy_litros)} L", fs=F_SUB + 3, c='#FDE68A', ha='left', bold=True)
 
     # --- Lado derecho: KPIs grandes ---
     brecha = proy_total - meta_total
