@@ -97,7 +97,15 @@ def _fetch_pg_api():
         import requests
         from datetime import datetime
         hoy = datetime.now()
-        fi = hoy.replace(day=1).strftime('%Y-%m-%d')
+        primero = hoy.replace(day=1)
+        # Los primeros días del mes, bajar también el mes ANTERIOR completo. Si no, el día 1
+        # (sin folios fechados en el mes nuevo) solo llegan los folios emitidos hoy de turnos
+        # del día 30/31, el mes detectado es el anterior y se "cierra" con esos restos
+        # (01-12-2026: "Noviembre cerrado · 3.577/54.900 = 6,5 %" con 47.030 reales).
+        # En cuanto aparece un folio del mes nuevo, MES pasa a ser el nuevo y el anterior se filtra.
+        if hoy.day <= 3:
+            primero = (primero - pd.Timedelta(days=1)).replace(day=1)
+        fi = primero.strftime('%Y-%m-%d')
         ff = hoy.strftime('%Y-%m-%d')
         s = requests.Session(); s.verify = False
         s.headers.update({'User-Agent': 'Mozilla/5.0'})
