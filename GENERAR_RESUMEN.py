@@ -53,7 +53,7 @@ SUBTITULO = GRUPOS[GRUPO]['subtitulo']
 OUTPUT = BASE_DIR / GRUPOS[GRUPO]['output']
 
 METAS = {'M1.1':7000,'M1.2':6000,'M1.3':6000,'M1.4':7000,
-         'M5':6000,'M7':8000,'M9':7000,'M11':6000,'M17':5000}
+         'M5':6000,'M7':7000,'M9':7000,'M11':6000,'M17':5000}
 
 CLASIF = {
     # Mantención — falla / reparación / mantención de equipos
