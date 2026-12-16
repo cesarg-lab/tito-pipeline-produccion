@@ -171,5 +171,52 @@ if 'sin CMMS' in _htmls:
     eq("sin declaración lo dice",
        'no ha declarado producción' in _htmls['sin CMMS'], True)
 
+# ── FILA AMARILLA = el día que viene, SIEMPRE con la Meta día de cada proceso ──────────
+# (César, 2026-12-15). El informe de la noche trae lo notificado de hoy: la amarilla es
+# mañana. Cuando mañana se notifica, esa fila se alinea con lo real y la amarilla avanza.
+print("\nfila amarilla · el día que viene con la meta de cada proceso")
+from datetime import datetime as _dt, timedelta as _td
+import calendar as _cal, re as _re
+_hoy = _dt.utcnow() - _td(hours=4)
+_mk = _hoy.strftime('%Y-%m'); _hd = _hoy.day
+_nm = _cal.monthrange(_hoy.year, _hoy.month)[1]
+_feriado = lambda d: f"{_hoy.month:02d}-{d:02d}" in {'01-01', '05-01', '12-25'}
+
+def _amarilla(html):
+    m = _re.search(r"<tr class=hoy><td class='[^']*'[^>]*>(\d\d)</td>(.*?)</tr>", html)
+    if not m:
+        return None, []
+    celdas = _re.findall(r"<td[^>]*>(.*?)</td>", m.group(2))
+    return int(m.group(1)), celdas
+
+_mp_dic = {'PROCESADO': 8000, 'VOLTEO': 9062, 'MADEREO': 8708, 'CLASIFICADO': 8000}
+for _nom, _ndias in [("NOC al día (trae hoy)", _hd), ("NOC un día atrás", _hd - 1)]:
+    if _ndias < 1:
+        continue
+    _esp = max(_ndias + 1, _hd)
+    while _esp <= _nm and _feriado(_esp):
+        _esp += 1
+    if _esp > _nm:
+        print(f"  ({_nom}: fin de mes, no hay amarilla)"); continue
+    _gh = _g(mes=_mk, dias=_ndias)
+    _dh, _cellh = tabla_p75(_gh); _teoh = teorico(_dh)
+    _decl = {f"{_mk}-{i:02d}": {'vol_dia': 200.0, 'mad_dia': 190.0} for i in range(1, _ndias + 1)}
+    _hh = sheet('M7', _gh, _cellh, _teoh, 8000, 468, {**_cmms, 'avance_dias': {_fid: _decl}},
+                None, None, _mp_dic, None)
+    _dia, _c = _amarilla(_hh)
+    eq(f"{_nom} · la amarilla es el {_esp:02d}", _dia, _esp)
+    eq(f"{_nom} · 21 celdas como cualquier fila", len(_c) + 1, 21)   # +1 = la del día
+    # orden: VMA(2) · VOLTEO Saldo,Meta,… (idx 2,3) · MADEREO (idx 8,9) · PROCESADO (idx 15,16)
+    _ops = [d for d in range(1, _nm + 1) if not _feriado(d)]
+    _quedan = len([d for d in _ops if d >= _esp])
+    _num = lambda t: float(t.replace('.', '').replace(',', '.'))
+    _vol = max((9062 - 200.0 * _ndias) / _quedan, 9062 / len(_ops))
+    _mad = max((8708 - 190.0 * _ndias) / _quedan, 8708 / len(_ops))
+    eq(f"{_nom} · meta volteo", round(_num(_c[3])), round(_vol))
+    eq(f"{_nom} · meta madereo", round(_num(_c[9])), round(_mad))
+    eq(f"{_nom} · meta procesado con dato", _c[16] not in ('', '—'), True)
+    eq(f"{_nom} · la tabla termina en la amarilla",
+       f">{_esp + 1:02d}</td>" in _hh.split("<tr class=tot>")[0], False)
+
 print(f"\n{ok} ok · {fail} fallidas")
 sys.exit(1 if fail else 0)
