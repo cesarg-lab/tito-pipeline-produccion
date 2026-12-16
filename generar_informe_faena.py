@@ -1682,7 +1682,21 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
     tot_real = tot_tp = 0.0
     saldo = float(meta_mes)
     saldo_cla = float(meta_cla) if meta_cla else None
-    ult_fila = hoy_dia or n_mes
+    # FILA AMARILLA = EL DÍA QUE VIENE (César, 2026-12-15). Es el primer día que el NOC todavía
+    # no notifica, nunca antes de hoy, y trae SIEMPRE el Saldo y la Meta día de cada proceso:
+    # el mínimo de m³ que hay que entregar ese día. El informe llega en la noche con lo
+    # notificado de hoy, así que la amarilla queda en MAÑANA; cuando mañana se notifica, esa
+    # fila se alinea con lo real y la amarilla pasa al día siguiente. Antes la amarilla era el
+    # día de calendario y salía en blanco para volteo y madereo.
+    # Un feriado irrenunciable no se trabaja: la amarilla salta al siguiente día operable.
+    amarilla = None
+    if hoy_dia:
+        amarilla = max(ult_dia + 1, hoy_dia)
+        while amarilla <= n_mes and f"{mes:02d}-{amarilla:02d}" in FERIADOS_IRR:
+            amarilla += 1
+        if amarilla > n_mes:
+            amarilla = None
+    ult_fila = amarilla or (max(hoy_dia, ult_dia) if hoy_dia else n_mes)
     for d in range(1, ult_fila+1):
         es_op = f"{mes:02d}-{d:02d}" not in FERIADOS_IRR   # se trabaja todos los días
         saldo_previo = saldo        # lo que faltaba al EMPEZAR el día → da la meta de ese día
@@ -1711,28 +1725,11 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
         jnom, jlado = turno_de(fa, f"{mes_key}-{d:02d}")
         cl_dia = f"l j{jlado}" if jlado else "l"
         ttl = f" title='Turno de {jnom}'" if jnom else ""
-        if d > ult_dia:
-            # Día futuro: sin datos, pero CON su color de turno — la rotación se sabe de
-            # antemano y así el jefe ve en la hoja impresa cuándo le toca volver.
-            # Y con el resaltado de HOY si corresponde: el NOC va uno o dos días atrás, así que
-            # el día que se está viviendo casi siempre cae en esta rama. Sin esto, la hoja que
-            # el jefe tiene en la mano hoy marca ayer.
-            hoy_cl = " class=hoy" if d == hoy_dia else ""
-            if d == hoy_dia and es_op:
-                # HOY sí lleva saldo y meta: es EL día en que el jefe necesita saber cuánto le
-                # falta. Real va vacío porque el día está en curso — el NOC lo cierra mañana.
-                # Los otros procesos quedan en blanco: sin flujo declarado no hay saldo que
-                # mostrar, y el clasificado sigue al procesado.
-                m_hoy = fmt(pg['meta_dia_req'])
-                s_hoy = fmt(saldo)
-                v16 = "<td class=bl></td>" * 13  # VOLTEO(6) + MADEREO(7)
-                pro_hoy = f"<td>{s_hoy}</td><td>{m_hoy}</td><td class=bl></td><td class=bl></td>"
-                cla_hoy = "<td class=bl></td>"   # clasificado: solo T.P
-                filas += (f"<tr{hoy_cl}><td class='{cl_dia}'{ttl}>{d:02d}</td>"
-                          + celdas_vma(d) + v16 + pro_hoy + cla_hoy + "</tr>")
-            else:
-                filas += (f"<tr{hoy_cl}><td class='{cl_dia}'{ttl}>{d:02d}</td>"
-                          + celdas_vma(d) + "<td class=bl></td>" * 18 + "</tr>")
+        if d > ult_dia and d != amarilla:
+            # Día sin notificar ANTES de la amarilla (el NOC viene atrasado o es feriado):
+            # fila vacía, con su color de turno.
+            filas += (f"<tr><td class='{cl_dia}'{ttl}>{d:02d}</td>"
+                      + celdas_vma(d) + "<td class=bl></td>" * 18 + "</tr>")
             continue
         tot_real += real_por_dia.get(d, 0.0)
         tot_tp += sum(v for (dd_, _p), v in tp_dia_proc.items() if dd_ == d)
@@ -1797,11 +1794,6 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
             sal = fmt(prev_p.get(proc, m)) if dias_con_flujo else "<span class=pr>—</span>"
             if not es_op:
                 mdia = "—"
-            elif dias_con_flujo and d == hoy_dia:
-                # Mismo criterio que procesado y clasificado en el día de hoy: días restantes
-                # del kpis.json, para que las cuatro columnas cuenten la misma historia.
-                mdia = fmt(max(max(0.0, saldos_p.get(proc, m)) / max(int(pg['dias_rest']), 1),
-                               m / max(len(ops), 1)))      # piso en el plan
             elif not dias_con_flujo:
                 # SIN NINGUNA declaración en el mes, la meta dinámica se dispara sola: el saldo
                 # nunca baja, los días restantes sí, y para fin de mes pide un número absurdo
@@ -1856,8 +1848,8 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
         pm_ac = fmt(saldo_previo)
         if not es_op:
             pm_di = "—"
-        elif d == hoy_dia:
-            # Si HOY ya tiene datos del NOC (pasa cuando el NOC va al día), muestra el MISMO
+        elif d == amarilla and d == ult_dia + 1:
+            # Fila amarilla (el día que viene, justo después de lo notificado): muestra el MISMO
             # número que "Meta día p/ llegar" de Producción General: lo que exige de aquí en
             # adelante. Evita dos "metas del día" distintas en la misma hoja.
             pm_di = fmt(pg['meta_dia_req'])
@@ -1880,8 +1872,8 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
             c_ac = fmt(saldo_cla_previo)
             if not es_op:
                 c_di = "—"
-            elif d == hoy_dia:
-                # MISMO criterio que el procesado en el día de hoy: lo que falta DESPUÉS de hoy,
+            elif d == amarilla and d == ult_dia + 1:
+                # MISMO criterio que el procesado en la fila amarilla: lo que falta DESPUÉS de hoy,
                 # repartido en los días restantes de `kpis.json`. Sin esto los dos procesos
                 # mostraban metas distintas en columnas pegadas (30-07: procesado 2.065 contra
                 # clasificado 1.112) — el procesado contaba los días desde HOY y el clasificado
@@ -1896,7 +1888,7 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
         else:
             c_ac, c_di = pm_ac, pm_di
         cla = tp_cell(d, 'CLASIFICADO')
-        cl_hoy = " class=hoy" if d == hoy_dia else ""
+        cl_hoy = " class=hoy" if d == amarilla else ""
         # Bloque de turno en la celda del DÍA (no en la fila): la fila lleva celdas verdes,
         # rojas, azules y la barra amarilla de HOY, y un fondo encima las arruinaría todas.
         # Pintando solo el día queda una banda a la izquierda que muestra los bloques de 7 días
@@ -2383,7 +2375,7 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
 </div></header>
 <h2>Producción — tabla diaria por proceso</h2>{diaria}
 <h2>Tiempos perdidos del mes</h2>{tp_acum}{tp_detalle}
-<div class=foot>Verde claro = hay dato · <b>verde fuerte con barra</b> = ese día alcanzó su meta día (95%, regla de Arauco) · <b>rojo</b> = no la alcanzó · <i>rep.</i> = lo declara el jefe en el CMMS · <b>T.P</b> = horas del proceso completo (horas de las máquinas ÷ n° de máquinas del proceso; tope = jornada) · <b>✓</b> en T.P = hubo pre-uso y NO se declaró tiempo perdido (turno limpio); <b>s/p</b> = sin pre-uso, no se sabe · <b>*</b> = colchón declarado por el jefe, no producción del día · <b>fila amarilla = HOY</b>. <b>Saldo</b> = lo que falta para la meta. <b>Meta día</b> = lo que falta ÷ los días que quedan, nunca menos que el plan (meta del mes ÷ días operables).</div>
+<div class=foot>Verde claro = hay dato · <b>verde fuerte con barra</b> = ese día alcanzó su meta día (95%, regla de Arauco) · <b>rojo</b> = no la alcanzó · <i>rep.</i> = lo declara el jefe en el CMMS · <b>T.P</b> = horas del proceso completo (horas de las máquinas ÷ n° de máquinas del proceso; tope = jornada) · <b>✓</b> en T.P = hubo pre-uso y NO se declaró tiempo perdido (turno limpio); <b>s/p</b> = sin pre-uso, no se sabe · <b>*</b> = colchón declarado por el jefe, no producción del día · <b>fila amarilla</b> = el día que viene (el primero sin notificar): trae el mínimo de m³ de cada proceso. <b>Saldo</b> = lo que falta para la meta. <b>Meta día</b> = lo que falta ÷ los días que quedan, nunca menos que el plan (meta del mes ÷ días operables).</div>
 {otros}
 </div>"""
 
