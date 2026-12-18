@@ -21,7 +21,7 @@ BASE_DIR = Path(__file__).parent
 CSV_PROD = BASE_DIR / "Base2NOC.csv"
 CSV_TM   = BASE_DIR / "TiemposPerdidos.csv"
 sys.path.insert(0, str(BASE_DIR))
-from normalizar_produccion import normalizar, dia_en_curso  # noqa: E402
+from normalizar_produccion import normalizar, dia_en_curso, faena_cerrada  # noqa: E402
 
 TEAM_MAP = {
     'S123':'Millalemu 1.1','S58':'Millalemu 1.2','S223':'Millalemu 1.3',
@@ -274,6 +274,11 @@ def generate():
         # Ritmo que falta por día. Con el mes cerrado no queda día donde ponerlo: antes el
         # max(DR,1) escupía la brecha entera como si fuera exigible mañana. Va '—'.
         ritmo = max((meta - acum) / DR, plan_dia) if DR > 0 else float('nan')   # piso en el plan
+        # Faena cerrada (faenas_cerradas.json): ya no trabaja, así que no se le proyectan días
+        # ni se le pide ritmo. Su proyección es lo producido.
+        if faena_cerrada(t, ANIO, MES, td['Dia'].max() if len(td) else None):
+            proy = acum
+            ritmo = float('nan')
         rendimiento = acum / hrs if hrs > 0 else 0
         # Disponibilidad = (1 - TM_Mantención / Turno) × 100
         # tm_mant en minutos, turno_seg en segundos → ambos a minutos

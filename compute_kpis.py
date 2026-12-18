@@ -22,7 +22,7 @@ import sys
 
 BASE = Path(__file__).parent
 sys.path.insert(0, str(BASE))
-from normalizar_produccion import normalizar, dia_en_curso
+from normalizar_produccion import normalizar, dia_en_curso, faena_cerrada
 
 TEAM_MAP = {'S123':'M1.1','S58':'M1.2','S223':'M1.3','S246':'M1.4','MG5':'M5','TEA02':'M7','TEA08':'M9','T125':'M11','TEA30':'M1.3','M17':'M17'}
 NOMBRE   = {'M1.1':'Millalemu 1.1','M1.2':'Millalemu 1.2','M1.3':'Millalemu 1.3','M1.4':'Millalemu 1.4','M5':'Millalemu 5','M7':'Millalemu 7','M9':'Millalemu 9','M11':'Millalemu 11','M17':'Millalemu 17'}
@@ -247,6 +247,10 @@ def main():
         _resto_hoy = max(prom - _hoy_vol, 0.0) if HOY_EN_CURSO else 0.0
         _dias_completos = max(DR - (1 if HOY_EN_CURSO else 0), 0)
         proy = vol + _resto_hoy + prom * _dias_completos
+        # Faena cerrada (faenas_cerradas.json): ya no trabaja, su proyección es lo producido.
+        cerrada = faena_cerrada(t, ANIO, MES, int(d['Fecha_dt'].dt.day.max()))
+        if cerrada:
+            proy = vol
         _sum_vol += float(vol); _sum_proy += float(proy)
         tmt = tm_mes[tm_mes['Team'] == t]
         # Detalle diario para la cartilla (jornada a jornada)
@@ -277,7 +281,7 @@ def main():
             grupo_tec=GRUPO_TEC.get(t, 'Skidder'), dias_detalle=dias_det, turnos=turnos_faena, jefes_orden=jefes_orden,
             meta_m3=METAS[t], vol_m3=round(vol, 1), cumpl_pct=round(vol / METAS[t] * 100, 1),
             proy_cierre_m3=round(proy, 0), proy_cumpl_pct=round(proy / METAS[t] * 100, 1), prom_diario_m3=round(prom, 1),
-            dias=int(ndias), folios=int(nfolios), arboles=int(arb),
+            dias=int(ndias), folios=int(nfolios), arboles=int(arb), cerrada=bool(cerrada),
             hrs_efectivas=round(hrs, 1), hrs_disponible=round(disp, 1), hrs_turno_bruto=round(turno_bruto, 1), ciclos=int(ciclos),
             uso_pct=round(uso * 100, 1), ritmo_ciclos_h=round(ritmo, 2), carga_m3_ciclo=round(carga, 3),
             vma_m3_arbol=round(vma, 3), arboles_por_ciclo=round(arb / ciclos, 1) if ciclos else None,
@@ -307,11 +311,12 @@ def main():
             pal = f['palanca_limitante']; uf = uso_ref / 100; rit = f['ritmo_ciclos_h']; car = f['carga_m3_ciclo']
             new_prod = (bu / 100) * rit * car if pal == 'Uso' else (uf * br * car if pal == 'Ritmo' else uf * rit * bc)
             f['potencial_prod_m3h'] = round(new_prod, 2)
-            proy_pot = f['vol_m3'] + new_prod * 10.5 * DR
+            _dr = 0 if f.get('cerrada') else DR   # a una faena cerrada no le quedan días
+            proy_pot = f['vol_m3'] + new_prod * 10.5 * _dr
             f['proy_potencial_pct'] = round(proy_pot / f['meta_m3'] * 100, 1) if f['meta_m3'] else 0
-            f['oportunidad_palanca_m3'] = round(max(new_prod - f['prod_m3_h_disp'], 0) * 10.5 * DR, 0)
+            f['oportunidad_palanca_m3'] = round(max(new_prod - f['prod_m3_h_disp'], 0) * 10.5 * _dr, 0)
             # ¿el potencial de tipo (todas las palancas al mejor) llega a la meta?
-            pot_full = (bu / 100) * br * bc * 10.5 * DR + f['vol_m3']
+            pot_full = (bu / 100) * br * bc * 10.5 * _dr + f['vol_m3']
             if len(grp) == 1:   # singleton (M11 torre) — sin par de su tecnología
                 f['meta_status'] = 'solo'
             else:

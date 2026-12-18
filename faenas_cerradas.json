@@ -1,0 +1,4 @@
+{
+  "_nota": "Faenas que dejaron de trabajar: desde el mes de su ultimo_dia no se les proyectan mas dias y su proyeccion del mes es lo producido. Si la faena vuelve a tener produccion despues de ultimo_dia, se reabre sola. Fecha en formato AAAA-MM-DD.",
+  "M17": {"ultimo_dia": "2026-12-11", "motivo": "Faena desarmada en diciembre 2026 (Cesar, 2026-12-18)"}
+}

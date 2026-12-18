@@ -10,8 +10,12 @@ Este módulo se importa desde ACTUALIZAR_DASHBOARD.py, GENERAR_HTML.py
 y GENERAR_IMAGEN.py para mantener una sola lógica de mapeo.
 """
 
+import calendar
+import json
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
 import pandas as pd
-from datetime import datetime, timedelta
 
 # Hora a la que se da por terminada la jornada en terreno (Chile). El turno es de 10,5 h y
 # cierra entre 19:00 y 19:30; pasada esta hora el día ya no tiene producción por delante.
@@ -31,6 +35,52 @@ def dia_en_curso(anio: int, mes: int, ult_dia: int, fin_jornada_h: int = FIN_JOR
     hoy = datetime.utcnow() - timedelta(hours=4)        # Chile = UTC-4
     return (hoy.year == anio and hoy.month == mes
             and hoy.day == ult_dia and hoy.hour < fin_jornada_h)
+
+
+# ── Faenas cerradas ───────────────────────────────────────────────────────────────────────
+# Una faena que se desarmó a mitad de mes seguía proyectando todos los días que le quedaban al
+# mes con su promedio: M17 paró el 11-12-2026 con 1.064 m³ y los informes la seguían llevando a
+# ~2.600. La lista vive en faenas_cerradas.json para que la grilla, el resumen, los KPIs, el
+# dashboard y el informe de faena la lean del mismo lugar.
+FAENAS_CERRADAS_JSON = Path(__file__).parent / "faenas_cerradas.json"
+
+
+def faenas_cerradas() -> dict:
+    """{team: date del último día trabajado} según faenas_cerradas.json (vacío si no existe)."""
+    try:
+        raw = json.loads(FAENAS_CERRADAS_JSON.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for team, v in raw.items():
+        if team.startswith("_") or not isinstance(v, dict):
+            continue
+        try:
+            out[team] = date.fromisoformat(str(v.get("ultimo_dia", ""))[:10])
+        except ValueError:
+            continue
+    return out
+
+
+def faena_cerrada(team: str, anio: int, mes: int, ult_dia_faena=None) -> bool:
+    """¿La faena ya no trabaja en este mes, así que no hay días que proyectarle?
+
+    Cerrada = está en faenas_cerradas.json, su último día cae en este mes o antes y no volvió
+    a producir después de esa fecha (si aparece producción posterior se reabre sola).
+    team: código corto ('M17') o nombre largo ('Millalemu 17'), que usan GENERAR_HTML/IMAGEN.
+    ult_dia_faena: último día del mes (int) con producción de la faena, o None si no tiene."""
+    team = str(team).strip()
+    if team.startswith("Millalemu "):
+        team = "M" + team[len("Millalemu "):]
+    fin = faenas_cerradas().get(team)
+    if fin is None:
+        return False
+    if fin > date(anio, mes, calendar.monthrange(anio, mes)[1]):
+        return False
+    if ult_dia_faena is not None and not pd.isna(ult_dia_faena):
+        if date(anio, mes, int(ult_dia_faena)) > fin:
+            return False
+    return True
 
 
 def _hhmm_a_segundos(valor):

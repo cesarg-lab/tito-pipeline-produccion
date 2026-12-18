@@ -19,7 +19,7 @@ from datetime import date, datetime
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
-from normalizar_produccion import normalizar  # noqa: E402
+from normalizar_produccion import normalizar, faena_cerrada  # noqa: E402
 
 # VMA por faena desde kpis.json (lo genera compute_kpis con árboles del PG;
 # Base2NOC no trae árboles, así la ficha muestra el mismo VMA que la pestaña KPIs).
@@ -452,6 +452,7 @@ def _tmcat(_team, _cat):
 
 # ── Generar JSON ─────────────────────────────────────────────
 team_kpis = []
+_proy_cerradas_extra = 0.0   # lo que la fórmula global le proyectaría a las faenas cerradas
 for t in TEAMS:
     td = daily[daily['Team'] == t]
     acum = round(td['Vol'].sum(), 1)
@@ -459,6 +460,10 @@ for t in TEAMS:
     dias_team = DD  # regla: todos deben producir los días hábiles (faltar no premia)
     prom = round(acum / dias_team, 1) if dias_team > 0 else 0
     proy = round(acum + prom * DR, 1)
+    # Faena cerrada (faenas_cerradas.json): ya no trabaja, su proyección es lo producido.
+    if faena_cerrada(t, ANIO, MES, td['Dia'].max() if len(td) else None):
+        proy = acum
+        _proy_cerradas_extra += (acum / dias_team * DR) if dias_team > 0 else 0
     hrs = round(td['HrsEf'].sum(), 1)
     turno_min = round(td['Turno_seg'].sum() / 60, 1) if len(td) > 0 else 0
     arb = int(prod.loc[prod['Team'] == t, 'Arb'].sum()) if 'Arb' in prod.columns else 0
@@ -865,7 +870,7 @@ if len(prod_prev) > 0:
 # Misma fórmula que el KPI "Proyección" del header: acum + promDia_global × días_restantes
 _acum_total = daily['Vol'].sum()
 _prom_dia_global = _acum_total / DD if DD > 0 else 0
-_proy_total = _acum_total + _prom_dia_global * DR
+_proy_total = _acum_total + _prom_dia_global * DR - _proy_cerradas_extra
 _meta_total = sum(METAS.values())
 proy_total_pct = round(_proy_total / _meta_total * 100, 1) if _meta_total > 0 else 0
 
@@ -1037,6 +1042,8 @@ data_json = json.dumps({
     'cfg': {'mes':MES,'anio':ANIO,'dm':DM,'dd':DD,'dt':DT,'dr':DR,
             'fer':[d for d in range(1, DM+1) if not _habil(MES, d)],
             'ta': round(daily['Vol'].sum(),1), 'tm': sum(METAS.values()),
+            # Proyección total ya descontadas las faenas cerradas (el JS la usa si viene).
+            'pt': round(_proy_total, 1),
             'mesNombre': MESES[MES]},
     'kpis': team_kpis,
     'grid': {str(k):v for k,v in grid.items()},
@@ -1540,7 +1547,7 @@ const cfg = D.cfg;
 const promDia = cfg.ta / cfg.dd;
 // Mes cerrado = no quedan días por trabajar (DR<=1 cuando dd>=dt o dt-dd<=0)
 const mesCerrado = cfg.dd >= cfg.dt;
-const proyTotal = mesCerrado ? cfg.ta : (cfg.ta + promDia * cfg.dr);
+const proyTotal = mesCerrado ? cfg.ta : (cfg.pt != null ? cfg.pt : (cfg.ta + promDia * cfg.dr));
 const cumplTotal = (proyTotal / cfg.tm * 100).toFixed(1);
 // Semáforo con buen contraste sobre blanco (los tonos pálidos se lavaban).
 // Verde = bueno a partir de 90% (regla del usuario); 60-90 ámbar; <60 rojo.

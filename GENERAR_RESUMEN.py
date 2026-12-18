@@ -20,7 +20,7 @@ CSV_PROD = BASE_DIR / "Base2NOC.csv"
 CSV_TM   = BASE_DIR / "TiemposPerdidos.csv"
 import sys as _sys
 _sys.path.insert(0, str(BASE_DIR))
-from normalizar_produccion import normalizar, dia_en_curso  # noqa: E402
+from normalizar_produccion import normalizar, dia_en_curso, faena_cerrada  # noqa: E402
 
 TEAM_MAP = {
     'S123':'M1.1','S58':'M1.2','S223':'M1.3','S246':'M1.4',
@@ -292,8 +292,13 @@ def generate():
         prom = (acum - hoy_vol) / _dias_cerr if _dias_cerr > 0 else 0
         resto_hoy = max(prom - hoy_vol, 0.0) if HOY_EN_CURSO else 0.0
         proy = acum + resto_hoy + prom * _dias_completos
+        # Faena cerrada (faenas_cerradas.json): ya no trabaja, su proyección es lo producido.
+        cerrada = faena_cerrada(t, ANIO, MES, prod_mes.loc[prod_mes['Team'] == t, 'Dia'].max())
+        if cerrada:
+            proy = acum
         pct = proy / meta * 100 if meta > 0 else 0
-        proy_equipo.append({'team': t, 'acum': acum, 'meta': meta, 'proy': proy, 'pct': pct})
+        proy_equipo.append({'team': t, 'acum': acum, 'meta': meta, 'proy': proy, 'pct': pct,
+                            'cerrada': cerrada})
 
     # Proyección mensual — el total es la SUMA de las faenas, no un cálculo aparte: cada una
     # trata su jornada en curso por separado y con el promedio global el total no cuadraba
@@ -429,7 +434,8 @@ def generate():
             emoji = '🟡'
         else:
             emoji = '🔴'
-        L.append(f"{emoji} {p['team']}: {fmt(p['proy'])} m³ ({p['pct']:.0f}%) meta {fmt(p['meta'])}")
+        _tag = " · faena cerrada" if p.get('cerrada') else ""
+        L.append(f"{emoji} {p['team']}: {fmt(p['proy'])} m³ ({p['pct']:.0f}%) meta {fmt(p['meta'])}{_tag}")
     L.append("")
 
     # ── TENDENCIA ──
@@ -459,7 +465,7 @@ def generate():
             alertas.append(f"⚡ {d['team']}: rendimiento {d['rend']:.1f} m³/hr — bajo estándar")
     # Proyección crítica
     for p in proy_equipo:
-        if p['pct'] < 60:
+        if p['pct'] < 60 and not p.get('cerrada'):   # una faena cerrada ya no se recupera
             alertas.append(f"📉 {p['team']}: proyección {p['pct']:.0f}% — requiere plan de recuperación")
     # TM excesivo
     if tm_dia_total / 60 > 30:

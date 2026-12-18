@@ -27,6 +27,8 @@ from generar_tablero_faena import (
     USO, HDISP, METAS_DEFAULT, LOGO,
 )
 
+from normalizar_produccion import faena_cerrada  # noqa: E402
+
 BASE = Path(__file__).parent
 FAENA_ORDER = ['M1.1','M1.2','M1.3','M1.4','M5','M7','M9','M11','M17']
 
@@ -1328,6 +1330,11 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
 
     kpi_fa = (kpis or {}).get('por_faena', {}).get(fa)
     pg = prod_general(jul, meta_mes, anio, mes, ult_dia, kpi_fa, (kpis or {}).get('dr'))
+    # Faena cerrada (faenas_cerradas.json): ya no trabaja; su proyección es lo producido y no
+    # se le pide meta diaria para llegar.
+    cerrada = faena_cerrada(fa, anio, mes, ult_dia)
+    if cerrada:
+        pg['proy'] = pg['avance_real']
     pp = plan_productividad(fa, jul, cell)
     n_mes, ops = dias_operables(anio, mes)
     meta_dia = meta_mes / max(len(ops), 1)
@@ -2001,8 +2008,10 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
         "Plan a la fecha<br>[m³]</th><th>Real<br>[m³]</th><th>Cumpl.</th>"
         "<th>Proyección<br>mes [m³]</th>"
         "<th title='Tiempo perdido del mes declarado en el pre-uso'>T.P<br>[hrs]</th></tr>"
-        + fila_pg("Volteo", mp.get('VOLTEO'), m3_vol_mes, dias_vol_mes)
-        + fila_pg("Madereo", mp.get('MADEREO'), m3_mad_mes, dias_mad_mes)
+        + fila_pg("Volteo", mp.get('VOLTEO'), m3_vol_mes, dias_vol_mes,
+                  proy=(m3_vol_mes if cerrada else None))
+        + fila_pg("Madereo", mp.get('MADEREO'), m3_mad_mes, dias_mad_mes,
+                  proy=(m3_mad_mes if cerrada else None))
         + fila_pg("Procesado", pg['meta_mes'], pg['avance_real'], op_hasta,
                   proy=pg['proy'], cumpl_pg=pg['cumpl'], plan_pg=pg['avance_plan'])
         + fila_pg("Clasificado", mp.get('CLASIFICADO'), pg['avance_real'], op_hasta,
@@ -2010,9 +2019,11 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
                   proy=(pg['proy'] if mp.get('CLASIFICADO') else None))
         + "</table>"
         # Las dos cifras del procesado que el jefe usa a diario y que no son por proceso.
-        + f"<div class=q><b>Meta día para llegar</b> (procesado): {fmt(pg['meta_dia_req'])} m³ "
-          f"· <b>Real diario</b>: {fmt(pg['real_diario'])} m³ · quedan "
-          f"<b>{pg['dias_rest']}</b> días operables.</div>"
+        + (f"<div class=q><b>Faena cerrada</b>: último día trabajado el {ult_dia:02d}-{mes:02d}. "
+           f"No se proyectan más días: la proyección del mes es lo producido.</div>" if cerrada else
+           f"<div class=q><b>Meta día para llegar</b> (procesado): {fmt(pg['meta_dia_req'])} m³ "
+           f"· <b>Real diario</b>: {fmt(pg['real_diario'])} m³ · quedan "
+           f"<b>{pg['dias_rest']}</b> días operables.</div>")
         + (f"<div class=cob><b>Volteo y madereo</b>: el NOC no los mide, su Real son los días "
            f"que declaró el jefe ({dias_vol_mes} y {dias_mad_mes} de {op_hasta}). El "
            f"<b>Cumplimiento</b> va contra el plan de ESOS días; la <b>Proyección</b> se calla "
