@@ -137,30 +137,34 @@ def _fetch_pg_api():
 
 
 def _turnos_schedule(anio, mes):
-    """Genera el calendario de turnos 7×7 del mes desde turnos_config.json (rotación
-    CORRELATIVA — se auto-continúa para cualquier mes, no hay que recargar Excel).
-    Ciclo de 14 días desde la referencia; pos<7 → jefeA, si no → jefeB.
-    Devuelve {faena: [{jefe, full:set, half:set}]}. La config se derivó del Excel una vez."""
+    """Calendario de turnos 7×7 del mes: {faena: [{jefe, full:set, half:set}]} (lado A, lado B).
+    Los bloques salen de turnos_config.json; el NOMBRE de cada bloque, de lo que el jefe
+    registra en el CMMS (ver jefes_faena.py, 2026-12-18) — el mismo resolvedor del informe.
+    Si en el mes un lado tuvo dos jefes (alguien cambió de faena), se nombra al que estuvo más
+    días; la atribución día a día del informe sí los separa."""
     try:
         from datetime import date
-        cfg_f = BASE / "turnos_config.json"
-        if not cfg_f.exists():
-            return {}
-        cfg = json.loads(cfg_f.read_text(encoding='utf-8'))
-        ref = date.fromisoformat(cfg.get('ref', '2026-07-01')); ciclo = int(cfg.get('ciclo_dias', 14))
-        mitad = ciclo // 2
+        import jefes_faena
         dm = calendar.monthrange(anio, mes)[1]
         out = {}
-        for fa, c in cfg.get('faenas', {}).items():
-            da, db = set(), set()
+        for fa in jefes_faena.faenas_config():
+            dias = {'A': {}, 'B': {}}
             for d in range(1, dm + 1):
-                pos = (c['posR'] + (date(anio, mes, d) - ref).days) % ciclo
-                (da if pos < mitad else db).add(d)
-            out[fa] = [{'jefe': c['jefeA'], 'full': da, 'half': set()},
-                       {'jefe': c['jefeB'], 'full': db, 'half': set()}]
+                j, lado = jefes_faena.turno(fa, date(anio, mes, d))
+                if lado:
+                    dias[lado].setdefault(j, set()).add(d)
+            lados = []
+            for lado in ('A', 'B'):
+                por_jefe = dias[lado]
+                if not por_jefe:
+                    continue
+                jefe = max(por_jefe, key=lambda n: len(por_jefe[n]))
+                lados.append({'jefe': jefe, 'full': set().union(*por_jefe.values()), 'half': set()})
+            if lados:
+                out[fa] = lados
         return out
     except Exception as e:
-        print(f"   ⚠️  turnos config: {e}")
+        print(f"   ⚠️  turnos: {e}")
         return {}
 
 

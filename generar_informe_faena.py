@@ -648,62 +648,30 @@ def tabla_stock(regs, hasta_iso):
 
 
 def jefe_de_turno(fa, dia_iso):
-    """Jefe que está DE TURNO en esa faena ese día, según la matriz de turnos
-    (`turnos_config.json`): rotación 7×7 correlativa, ciclo de 14 días desde `ref`,
-    pos < 7 → jefeA, si no → jefeB. MISMA convención que `_turnos_schedule` de compute_kpis
-    (si cambia una, cambiar la otra) — así el informe y la pestaña KPIs nombran al mismo jefe.
-
-    La matriz manda sobre el roster del CMMS: es la que dice quién está el día del informe.
-    Devuelve None si no hay config o la faena no está en ella (el campo queda en blanco)."""
-    import json
-    from datetime import date
-    try:
-        cfg = json.loads((BASE / "turnos_config.json").read_text(encoding='utf-8'))
-        c = cfg.get('faenas', {}).get(NOMBRE.get(fa, fa))
-        if not c:
-            return None
-        ref = date.fromisoformat(cfg.get('ref', '2026-07-01'))
-        ciclo = int(cfg.get('ciclo_dias', 14))
-        d = date.fromisoformat(dia_iso[:10])
-        pos = (c['posR'] + (d - ref).days) % ciclo
-        return c['jefeA'] if pos < ciclo // 2 else c['jefeB']
-    except Exception as e:
-        print(f"  ⚠️  matriz de turnos no legible ({e}); el campo Jefe de Faena queda en blanco")
-        return None
-
-
-_TURNOS_CACHE = {}
+    """Jefe que está DE TURNO en esa faena ese día. Desde 2026-12-18 lo decide `jefes_faena`:
+    los BLOQUES 7×7 salen de `turnos_config.json` (ref, ciclo, posR) y el NOMBRE de cada bloque
+    sale de lo que el jefe registra en el CMMS (avance diario → temperatura → trozado), con el
+    archivo como respaldo si la faena pasa más de 3 días sin datos. Es el MISMO resolvedor que
+    usa `_turnos_schedule` de compute_kpis, así el informe y la pestaña KPIs nombran al mismo
+    jefe. Devuelve None si la faena no está en la rotación (el campo queda en blanco)."""
+    return turno_de(fa, dia_iso)[0]
 
 
 def turno_de(fa, dia_iso):
-    """(nombre del jefe, 'A'|'B') para ese día, o (None, None). Misma matriz 7×7 que
-    `jefe_de_turno`, pero devolviendo también CUÁL de los dos es, que es lo que permite pintar
-    el bloque de turno en la tabla diaria. Cachea el JSON: si no, son 248 lecturas por corrida."""
-    import json
-    from datetime import date
-    if 'cfg' not in _TURNOS_CACHE:
-        try:
-            _TURNOS_CACHE['cfg'] = json.loads((BASE / "turnos_config.json").read_text(encoding='utf-8'))
-        except Exception:
-            _TURNOS_CACHE['cfg'] = None
-    cfg = _TURNOS_CACHE['cfg']
-    if not cfg:
-        return None, None
+    """(nombre del jefe, 'A'|'B') para ese día, o (None, None). Igual que `jefe_de_turno`, pero
+    devolviendo también CUÁL de los dos bloques es, que es lo que permite pintar el bloque de
+    turno en la tabla diaria. `jefes_faena` cachea la lectura del CMMS: una sola por corrida."""
     try:
-        c = cfg.get('faenas', {}).get(NOMBRE.get(fa, fa))
-        if not c:
-            return None, None
-        ref = date.fromisoformat(cfg.get('ref', '2026-07-01'))
-        ciclo = int(cfg.get('ciclo_dias', 14))
-        pos = (c['posR'] + (date.fromisoformat(dia_iso[:10]) - ref).days) % ciclo
-        return (c['jefeA'], 'A') if pos < ciclo // 2 else (c['jefeB'], 'B')
-    except Exception:
+        import jefes_faena
+        return jefes_faena.turno(NOMBRE.get(fa, fa), dia_iso[:10])
+    except Exception as e:
+        print(f"  ⚠️  jefes de turno no disponibles ({e}); el campo Jefe de Faena queda en blanco")
         return None, None
 
 
 def campo_jefes(fa, dia_iso):
-    """Campo 'Jefe de Faena': UN nombre, el que está de turno ese día según la matriz.
-    Sin matriz → línea en blanco para llenar a mano (el informe nunca deja de servir)."""
+    """Campo 'Jefe de Faena': UN nombre, el que está de turno ese día (ver `jefe_de_turno`).
+    Sin dato → línea en blanco para llenar a mano (el informe nunca deja de servir)."""
     j = jefe_de_turno(fa, dia_iso)
     return f"<b>{j}</b>" if j else "<b class=fill>____________</b>"
 

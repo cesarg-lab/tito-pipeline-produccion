@@ -3,23 +3,23 @@
   "ciclo_dias": 14,
   "faenas": {
     "Millalemu 1.1": {
-      "jefeA": "Samuel Gonzalez",
+      "jefeA": "Samuel González",
       "jefeB": "José Espinoza",
       "posR": 6
     },
     "Millalemu 1.2": {
       "jefeA": "José Solar",
-      "jefeB": "Victor Montoya",
+      "jefeB": "Víctor Montoya",
       "posR": 6
     },
     "Millalemu 1.3": {
       "jefeA": "Francisco Sandoval",
-      "jefeB": "Roberto Saldias",
+      "jefeB": "Roberto Saldías",
       "posR": 0
     },
     "Millalemu 1.4": {
       "jefeA": "Jorge Henriquez",
-      "jefeB": "Pedro Abarzua",
+      "jefeB": "Pedro Abarzúa",
       "posR": 5
     },
     "Millalemu 5": {
@@ -28,17 +28,17 @@
       "posR": 4
     },
     "Millalemu 7": {
-      "jefeA": "Marcelo Estrada",
-      "jefeB": "Juan Sepulveda",
+      "jefeA": "Luis Loyola",
+      "jefeB": "Juan Sepúlveda",
       "posR": 13
     },
     "Millalemu 9": {
       "jefeA": "Jaime Carrasco",
-      "jefeB": "Orson Nuñez",
+      "jefeB": "Orson Núñez",
       "posR": 0
     },
     "Millalemu 11": {
-      "jefeA": "Rodrigo Riveras",
+      "jefeA": "Rodrigo Rivera",
       "jefeB": "Juan Guevara",
       "posR": 5
     }
