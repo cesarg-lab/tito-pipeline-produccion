@@ -11,6 +11,7 @@ Salida: resumen_diario.txt (texto con formato WhatsApp)
 import pandas as pd
 import numpy as np
 import calendar
+from feriados import es_feriado
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -164,10 +165,9 @@ def generate():
     prod_mes = prod_mes[prod_mes['Team'].isin(TEAMS)]
     tm_mes = tm_mes[tm_mes['Team'].isin(TEAMS)]
     # Días hábiles (regla: faltar no premia; solo descuentan feriados irrenunciables)
-    _FERIADOS_IRR = {'01-01', '05-01', '12-25'}
     _ULT = int(prod_mes['Dia'].max())
-    DT = sum(1 for d in range(1, DM + 1) if f"{MES:02d}-{d:02d}" not in _FERIADOS_IRR)
-    DD = sum(1 for d in range(1, _ULT + 1) if f"{MES:02d}-{d:02d}" not in _FERIADOS_IRR)
+    DT = sum(1 for d in range(1, DM + 1) if not es_feriado(ANIO, MES, d))
+    DD = sum(1 for d in range(1, _ULT + 1) if not es_feriado(ANIO, MES, d))
 
     # ¿El último día con datos es HOY y la jornada sigue abierta? Entonces le queda producción
     # por delante y hay que proyectarla. Regla compartida (normalizar_produccion) para que la

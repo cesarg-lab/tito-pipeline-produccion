@@ -192,8 +192,8 @@ def ref_arauco(tec, esp):
 
 
 # Feriados IRRENUNCIABLES (los únicos días que la faena no puede trabajar por ley).
-# ESPEJO de `_FERIADOS_IRR` en compute_kpis.py.
-FERIADOS_IRR = {'01-01', '05-01', '12-25'}
+# Fuente única en feriados.py (la usan también compute_kpis, el dashboard y la grilla).
+from feriados import es_feriado
 
 
 def dias_operables(anio, mes):
@@ -205,7 +205,7 @@ def dias_operables(anio, mes):
     días (299 m³/día) contra 31 (260 m³/día) de la pestaña KPIs, un 15% de diferencia entre dos
     números del mismo tablero."""
     n = calendar.monthrange(anio, mes)[1]
-    ops = [d for d in range(1, n+1) if f"{mes:02d}-{d:02d}" not in FERIADOS_IRR]
+    ops = [d for d in range(1, n+1) if not es_feriado(anio, mes, d)]
     return n, ops
 
 
@@ -1667,13 +1667,13 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
     amarilla = None
     if hoy_dia:
         amarilla = max(ult_dia + 1, hoy_dia)
-        while amarilla <= n_mes and f"{mes:02d}-{amarilla:02d}" in FERIADOS_IRR:
+        while amarilla <= n_mes and es_feriado(anio, mes, amarilla):
             amarilla += 1
         if amarilla > n_mes:
             amarilla = None
     ult_fila = amarilla or (max(hoy_dia, ult_dia) if hoy_dia else n_mes)
     for d in range(1, ult_fila+1):
-        es_op = f"{mes:02d}-{d:02d}" not in FERIADOS_IRR   # se trabaja todos los días
+        es_op = not es_feriado(anio, mes, d)   # se trabaja todos los días
         saldo_previo = saldo        # lo que faltaba al EMPEZAR el día → da la meta de ese día
         saldo_cla_previo = saldo_cla
         prev_p = dict(saldos_p)

@@ -57,7 +57,7 @@ CLASIF = {1:'Mantención',2:'Mantención',3:'Mantención',4:'Mantención',5:'Man
     16:'Proceso',17:'Proceso',18:'Proceso',25:'Proceso',26:'Proceso',61:'Proceso',65:'Proceso',66:'Proceso',68:'Proceso',42:'Programado',43:'Programado'}
 PAUSA_DIA = 1.5
 MESES = ["","Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"]
-_FERIADOS_IRR = {'01-01','05-01','12-25'}
+from feriados import es_feriado
 
 # Preferir Manual.csv/Base2NOC no aplica aquí: usamos el PG (única fuente con árboles).
 CSV_PROD = BASE / "ProductividadGenerico.csv"
@@ -203,8 +203,8 @@ def main():
 
     DM = calendar.monthrange(ANIO, MES)[1]
     ult_dia = int(prod_mes['Fecha_dt'].dt.day.max())
-    DT = sum(1 for d in range(1, DM + 1) if f"{MES:02d}-{d:02d}" not in _FERIADOS_IRR)
-    DD = sum(1 for d in range(1, ult_dia + 1) if f"{MES:02d}-{d:02d}" not in _FERIADOS_IRR)
+    DT = sum(1 for d in range(1, DM + 1) if not es_feriado(ANIO, MES, d))
+    DD = sum(1 for d in range(1, ult_dia + 1) if not es_feriado(ANIO, MES, d))
 
     # ¿El último día con datos es HOY? Entonces está EN CURSO, no terminado. Contarlo como
     # día cerrado rompía la proyección por los dos lados: dejaba DR en 0 (no proyectaba nada
