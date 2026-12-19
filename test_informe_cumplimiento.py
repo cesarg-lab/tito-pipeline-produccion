@@ -180,7 +180,8 @@ import calendar as _cal, re as _re
 _hoy = _dt.utcnow() - _td(hours=4)
 _mk = _hoy.strftime('%Y-%m'); _hd = _hoy.day
 _nm = _cal.monthrange(_hoy.year, _hoy.month)[1]
-_feriado = lambda d: f"{_hoy.month:02d}-{d:02d}" in {'01-01', '05-01', '12-25'}
+from feriados import es_feriado as _es_fer
+_feriado = lambda d: _es_fer(_hoy.year, _hoy.month, d)
 
 def _amarilla(html):
     m = _re.search(r"<tr class=hoy><td class='[^']*'[^>]*>(\d\d)</td>(.*?)</tr>", html)
@@ -217,6 +218,19 @@ for _nom, _ndias in [("NOC al día (trae hoy)", _hd), ("NOC un día atrás", _hd
     eq(f"{_nom} · meta procesado con dato", _c[16] not in ('', '—'), True)
     eq(f"{_nom} · la tabla termina en la amarilla",
        f">{_esp + 1:02d}</td>" in _hh.split("<tr class=tot>")[0], False)
+
+# ── FERIADOS (feriados.py, fuente única) ─────────────────────────────────────
+# César, 2026-12-18: se trabaja el 25 y el 31 de diciembre de 2026.
+print("\nferiados · 25-dic-2026 se trabaja, el resto de los irrenunciables no")
+from feriados import es_feriado as _ef
+from generar_informe_faena import dias_operables as _dop
+eq("25-dic-2026 es operable", _ef(2026, 12, 25), False)
+eq("31-dic-2026 es operable", _ef(2026, 12, 31), False)
+eq("25-dic-2027 sigue siendo feriado", _ef(2027, 12, 25), True)
+eq("1-ene-2027 sigue siendo feriado", _ef(2027, 1, 1), True)
+eq("1-may-2026 sigue siendo feriado", _ef(2026, 5, 1), True)
+eq("diciembre 2026: 31 días operables", len(_dop(2026, 12)[1]), 31)
+eq("diciembre 2027: 30 días operables", len(_dop(2027, 12)[1]), 30)
 
 print(f"\n{ok} ok · {fail} fallidas")
 sys.exit(1 if fail else 0)

@@ -18,6 +18,7 @@ Requiere: ARAUCO_USER / ARAUCO_PASS (o .noc_config.json), pandas, requests.
 import os, sys, csv, calendar
 from pathlib import Path
 from datetime import datetime
+from feriados import es_feriado
 import importlib.util
 import pandas as pd
 import urllib3
@@ -118,9 +119,8 @@ def cierre(prod, mes, anio, metas):
     fuente = f"Auto-archivado nube {datetime.now().strftime('%Y-%m-%d')}"
     # Días hábiles del mes cerrado: días corridos menos feriados irrenunciables
     # (regla: faltar/parar no premia; un día de falla cuenta como día trabajado).
-    _FER = {'01-01', '05-01', '12-25'}
     _dm = calendar.monthrange(anio, mes)[1]
-    dias_hab = sum(1 for d in range(1, _dm + 1) if f"{mes:02d}-{d:02d}" not in _FER)
+    dias_hab = sum(1 for d in range(1, _dm + 1) if not es_feriado(anio, mes, d))
     filas = []
     for t in ORDEN:
         td = prod[prod['Team'] == t]

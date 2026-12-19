@@ -9,6 +9,7 @@ Requisitos: Python 3 con pandas, matplotlib
 """
 import pandas as pd
 import numpy as np
+from feriados import es_feriado
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
@@ -169,10 +170,9 @@ def generate():
 
     DM = calendar.monthrange(ANIO, MES)[1]
     # Días hábiles (regla: faltar no premia; solo descuentan feriados irrenunciables)
-    _FERIADOS_IRR = {'01-01', '05-01', '12-25'}
     _ULT = int(prod['Dia'].max())
-    DT = sum(1 for d in range(1, DM + 1) if f"{MES:02d}-{d:02d}" not in _FERIADOS_IRR)
-    DD = sum(1 for d in range(1, _ULT + 1) if f"{MES:02d}-{d:02d}" not in _FERIADOS_IRR)
+    DT = sum(1 for d in range(1, DM + 1) if not es_feriado(ANIO, MES, d))
+    DD = sum(1 for d in range(1, _ULT + 1) if not es_feriado(ANIO, MES, d))
 
     # ¿El último día con datos es HOY y la jornada sigue abierta? Entonces le queda producción
     # por delante y hay que proyectarla. Regla compartida (normalizar_produccion) para que la
@@ -606,7 +606,7 @@ def generate():
     # 2026-10-08). Semáforo diario binario al 95% (regla de Arauco): un 90% todos los días
     # termina el mes sin llegar.
     meta_dia_eq = {t: (METAS.get(t, 0) / DT if DT else 0) for t in TEAMS}   # plan (piso)
-    _ops = [d for d in range(1, DM + 1) if f"{MES:02d}-{d:02d}" not in _FERIADOS_IRR]
+    _ops = [d for d in range(1, DM + 1) if not es_feriado(ANIO, MES, d)]
     meta_dia_d = {}
     for _t in TEAMS:
         _ac = 0.0
@@ -622,7 +622,7 @@ def generate():
         dow_idx = dt_date(ANIO, MES, dia).weekday()
         dow = DIAS_SEMANA[dow_idx]
         tiene_datos = dia in dias_con_datos
-        es_feriado = f"{MES:02d}-{dia:02d}" in _FERIADOS_IRR
+        es_fer = es_feriado(ANIO, MES, dia)
 
         if not tiene_datos:
             bg = '#F3F4F6' if di%2==0 else '#FAFAFA'
@@ -643,7 +643,7 @@ def generate():
             xl = col_x(i+1); cw = col_w(i+1)
             if not tiene_datos:
                 cb = bg
-            elif es_feriado:
+            elif es_fer:
                 cb = '#E5E7EB'      # feriado irrenunciable: no se le exige producción
             else:
                 # Heatmap RELATIVO A LA META DEL EQUIPO, no a un m³ absoluto. Los cortes fijos

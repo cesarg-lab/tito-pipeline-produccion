@@ -354,9 +354,9 @@ tm = tm[tm['Fecha_dt'].dt.month == MES]
 ANIO = int(prod['Fecha_dt'].dt.year.mode()[0])
 DM = calendar.monthrange(ANIO, MES)[1]
 # Feriados irrenunciables (fechas fijas): no se trabaja, no cuentan como día trabajado.
-FERIADOS_IRR = {'01-01', '05-01', '12-25'}
+from feriados import es_feriado
 def _habil(_mes, _dia):
-    return f"{_mes:02d}-{_dia:02d}" not in FERIADOS_IRR
+    return not es_feriado(ANIO, _mes, _dia)
 if vol_oficial_diario is not None:
     ULTIMO_DIA = max(d for (_, d) in vol_oficial_diario.keys())
 else:
@@ -1680,10 +1680,10 @@ const totalTeams = D.kpis.length;
 
 // ── DÍAS OPERABLES ────────────────────────────────────────────────────────────
 // Se trabaja todos los días, domingos incluidos; los únicos no operables son los feriados
-// IRRENUNCIABLES (cfg.fer, que viene de FERIADOS_IRR). Repartir la meta sobre días CORRIDOS
+// IRRENUNCIABLES (cfg.fer, que viene de feriados.py). Repartir la meta sobre días CORRIDOS
 // la diluye: en septiembre bajaba el m³/día requerido de TODOS los días del mes por el 18 y
 // el 19, dos días en que la faena no puede trabajar por ley. Mismo criterio que DT/DD/DR de
-// compute_kpis.py y que dias_operables() del informe de faena — si cambia uno, cambiar todos.
+// compute_kpis.py y que dias_operables() del informe de faena: todos leen feriados.py.
 const FERIADOS_MES = new Set(cfg.fer || []);
 function diasOperablesDesde(d) {{
   let n = 0;
