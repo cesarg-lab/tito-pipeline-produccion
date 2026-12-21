@@ -23,6 +23,13 @@ on:
     - cron: '47 2 * * *'    # 02:47 UTC = 22:47 Chile invierno / 23:47 Chile verano
   workflow_dispatch:        # botón manual "Run workflow" en la UI de GitHub
 
+# Una corrida a la vez. El 19-dic dos lanzamientos con 3 minutos de diferencia corrieron juntos:
+# los dos mandaron el informe y el segundo falló al guardar el histórico porque el primero ya
+# había subido el suyo. Con esto el segundo espera y parte desde el main ya actualizado.
+concurrency:
+  group: pipeline-produccion
+  cancel-in-progress: false
+
 jobs:
   control:
     name: ¿Ya corrió hoy?
