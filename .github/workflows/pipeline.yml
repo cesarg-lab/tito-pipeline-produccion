@@ -91,6 +91,17 @@ jobs:
           WIALON_TOKEN:       ${{ secrets.WIALON_TOKEN }}
         run: bash run_pipeline.sh
 
+      # Enero 2027 en paralelo: compara la meta aprobada en el CMMS (Plan del mes) con la hoja
+      # CONFIGURACIÓN del Excel. Solo deja el resultado en el log; el informe sigue con el Excel.
+      - name: Comparar metas CMMS contra Excel
+        if: success()
+        continue-on-error: true
+        env:
+          TZ: America/Santiago
+          SUPABASE_URL:       ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY:       ${{ secrets.SUPABASE_KEY }}
+        run: python comparar_metas.py
+
       - name: Dejar las imágenes para WhatsApp (las baja el Mac de gerencia ~06:30)
         if: success()
         uses: actions/upload-artifact@v4
