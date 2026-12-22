@@ -119,16 +119,34 @@ jobs:
       - name: Guardar histórico si cambió (auto-archivado mes anterior)
         if: success()
         run: |
-          if ! git diff --quiet historico_cierres_mensuales.csv historico_tm_mensual.csv wialon_km.json; then
-            git config user.name "tito-pipeline-bot"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add historico_cierres_mensuales.csv historico_tm_mensual.csv wialon_km.json
-            git commit -m "data: cierre automatico del mes anterior [skip ci]"
-            git push
-            echo "✅ Histórico actualizado y commiteado"
-          else
-            echo "Histórico sin cambios — nada que commitear"
+          # La corrida parte del commit con que se lanzó, no del main de este momento: si entretanto
+          # otra corrida o un cambio subió algo, el push simple se rechazaba ("fetch first") y la
+          # corrida quedaba en rojo con el informe ya enviado (18-dic y 21-dic). Ahora: se guardan
+          # los archivos de ESTA corrida (los datos más nuevos), se toma el main actual, se ponen
+          # encima y se reintenta hasta 3 veces.
+          ARCH="historico_cierres_mensuales.csv historico_tm_mensual.csv wialon_km.json"
+          if git diff --quiet $ARCH; then
+            echo "Histórico sin cambios — nada que commitear"; exit 0
           fi
+          git config user.name "tito-pipeline-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          TMP=$(mktemp -d)
+          cp $ARCH "$TMP"/
+          for intento in 1 2 3; do
+            git fetch --depth=1 origin main
+            git reset -q --hard origin/main
+            for f in $ARCH; do cp "$TMP/$f" "$f"; done
+            if git diff --quiet $ARCH; then
+              echo "✅ main ya tiene estos datos — nada que commitear"; exit 0
+            fi
+            git add $ARCH
+            git commit -q -m "data: cierre automatico del mes anterior [skip ci]"
+            if git push origin HEAD:main; then
+              echo "✅ Histórico actualizado y commiteado (intento $intento)"; exit 0
+            fi
+            echo "⚠️  push rechazado (intento $intento), reintento"; sleep 5
+          done
+          echo "❌ no se pudo subir el histórico tras 3 intentos"; exit 1
 
       - name: Subir logs como artefacto (solo si falla)
         if: failure()
