@@ -46,7 +46,12 @@ FAENAS_CERRADAS_JSON = Path(__file__).parent / "faenas_cerradas.json"
 
 
 def faenas_cerradas() -> dict:
-    """{team: date del último día trabajado} según faenas_cerradas.json (vacío si no existe)."""
+    """{team: date del último día trabajado}. Desde el 22-12-2026 manda el CMMS (tabla plan_faena,
+    la cambia gerencia); faenas_cerradas.json queda como respaldo si el CMMS no responde."""
+    from cmms_config import faenas_cerradas_cmms
+    cmms = faenas_cerradas_cmms()
+    if cmms is not None:
+        return cmms
     try:
         raw = json.loads(FAENAS_CERRADAS_JSON.read_text(encoding="utf-8"))
     except (OSError, ValueError):
