@@ -14,5 +14,6 @@ def test_comparar_calza_no_calza_y_sin_meta():
             'M9': {'PROCESADO': 6000.0, 'VOLTEO': 5773.0, 'MADEREO': None, 'CLASIFICADO': 5194.0, '_version': 2}}
     l = {x.split(':')[0]: x for x in comparar(excel, cmms)}
     assert 'calza' in l['M7'] and 'NO CALZA' not in l['M7']
-    assert 'procesado Excel 5194.0 / CMMS 6000.0' in l['M9'] and 'madereo Excel 5580.0 / CMMS —' in l['M9']
+    assert 'procesado Excel 5194.0 / CMMS 6000.0' in l['M9']
+    assert 'madereo' not in l['M9']  # volteo, madereo y clasificado no se comparan: los manda el Excel
     assert 'sin meta aprobada' in l['M5']

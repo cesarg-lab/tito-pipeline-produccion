@@ -20,7 +20,8 @@ from generar_tablero_faena import metas_procesos
 
 FAENA_TEAM = {'faena-m1-1': 'M1.1', 'faena-m1-2': 'M1.2', 'faena-m1-3': 'M1.3', 'faena-m1-4': 'M1.4',
               'faena-m5': 'M5', 'faena-m7': 'M7', 'faena-m9': 'M9', 'faena-m11': 'M11', 'faena-m17': 'M17'}
-CAMPOS = {'PROCESADO': 'meta_procesado', 'VOLTEO': 'meta_volteo', 'MADEREO': 'meta_madereo', 'CLASIFICADO': 'meta_clasificado'}
+# Solo la meta de producción: volteo, madereo y clasificado se siguen tomando del Excel (César, 22-12-2026).
+CAMPOS = {'PROCESADO': 'meta_procesado'}
 TOLERANCIA = 0.5   # m³: diferencias menores son redondeo
 
 
