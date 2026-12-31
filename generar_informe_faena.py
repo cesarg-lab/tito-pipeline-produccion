@@ -280,7 +280,8 @@ def nota_meta_dia(pg):
     # De dónde sale el número: cada máquina con lo que rinde. Sin datos de alguna, no se detalla.
     eqs = pg.get('equipos') or []
     rinden = (" Un día bueno de " + " y ".join(
-        f"{e['eq']}: {e['m3h']:.1f} m³/h × {e['horas']:.1f} h = {fmt(e['m3'])} m³" for e in eqs) + "."
+        f"{e['eq']}: {e['m3h']:.1f} m³/h × {e['horas']:.1f} h = {fmt(e['m3'])} m³" for e in eqs)
+        + ("; la meta no baja del plan." if sum(e.get('m3') or 0 for e in eqs) < pg['meta_dia_req'] - 0.5 else ".")
         if eqs and all(e.get('m3') for e in eqs) else "")
     como = "en un día bueno de sus máquinas" if rinden else "en los mejores días del último mes"
     return (f"<div class=q><b>Meta del día</b> (procesado): {base}{rinden}</div>"

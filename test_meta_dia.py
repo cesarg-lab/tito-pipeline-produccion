@@ -100,6 +100,11 @@ pg = inf.prod_general(jul([100.]*29), 6000, 2026, 4, 29, historia=prev, equipos=
 eq("la nota dice de qué máquina sale el número",
    (pg['meta_dia_req'], "PM-99: 30.0 m³/h × 8.0 h = 240 m³" in inf.nota_meta_dia(pg)), (240, True))
 
+pg = inf.prod_general(jul([100.]*29), 6000, 2026, 4, 29, historia=prev, equipos={
+    'dias': {'2026-04-30': 150}, 'equipos': {'2026-04-30': [dict(eq='PM-99', dias=40, m3h=15.0, horas=10.0, m3=150.0)]}})
+eq("si la máquina rinde menos que el plan, lo dice",
+   (pg['meta_dia_req'], "no baja del plan" in inf.nota_meta_dia(pg)), (200, True))
+
 print("\ninforme · hoja completa, faena muy atrasada a dos días del cierre")
 g = pd.DataFrame([dict(faena="M7", dia=f"2026-04-{d:02d}", predio="1", especie="PIRA",
                        tec="SKIDDER 6X6 GRAPPLE", m3=100.0 + d % 3, arb=400.0, hrs=10.0, ciclos=40.0)
