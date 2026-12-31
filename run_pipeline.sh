@@ -51,7 +51,7 @@ echo ""
 echo "▶️  [2.5/9] Archivando mes anterior en el histórico si falta..."
 python3 archivar_mes_anterior.py 2>&1 | tee -a "$LOG_PIPELINE" || echo "  ⚠️  archivar_mes_anterior falló (no crítico, sigue)"
 
-# ── 2.6 Historia diaria del NOC (~2 meses): de ahí sale el techo de la meta del día ──
+# ── 2.6 Historia diaria del NOC (~2 meses): techo de la faena para la meta del día ──
 # No crítico: sin ella el techo se calcula con lo que haya del mes en curso (ver meta_dia.py).
 echo ""
 echo "▶️  [2.6/9] Bajando la historia diaria para la meta del día..."
@@ -79,6 +79,14 @@ python3 publicar_vma.py 2>&1 | tee -a "$LOG_PIPELINE" || echo "  ⚠️  VMA no 
 echo ""
 echo "▶️  [2.73/9] Publicando los tiempos perdidos del NOC al CMMS..."
 python3 publicar_tp.py 2>&1 | tee -a "$LOG_PIPELINE" || echo "  ⚠️  Tiempos perdidos no publicados (no crítico, se reintenta en la próxima corrida)"
+
+# ── 2.74 Lo que rinden las máquinas de cada faena: techo de la meta del día ──
+# Va DESPUÉS del 2.72 porque convierte árboles con el VMA recién publicado. Solo lee el CMMS. No
+# crítico: sin este archivo el techo es el de la faena (historia_diaria.json, ver meta_dia.py).
+echo ""
+echo "▶️  [2.74/9] Calculando lo que rinden las máquinas de cada faena..."
+rm -f capacidad_equipos.json
+timeout 180 python3 capacidad_equipos.py 2>&1 | tee -a "$LOG_PIPELINE" || echo "  ⚠️  Sin rendimiento por máquina (no crítico, sigue)"
 
 # ── 2.75 Desplazamiento del GPS (Wialon) — alimenta las filas de km/día del informe ──
 # Va ANTES del informe porque el informe lee wialon_km.json. Es incremental: refresca los

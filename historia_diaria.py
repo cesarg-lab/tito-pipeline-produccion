@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """historia_diaria.py — m³ trozados por faena y día de los últimos ~2 meses (reporte PG del NOC).
 
-Alimenta el techo de la meta del día (meta_dia.py), que mira 30 días hacia atrás: el resto del
+Alimenta el techo de la faena en la meta del día (meta_dia.py), que mira 30 días hacia atrás: el resto del
 pipeline solo baja el mes en curso, y a comienzos de mes no habría con qué calcularlo. Se bajan
 65 días para que también alcance al regenerar el mes recién cerrado.
 

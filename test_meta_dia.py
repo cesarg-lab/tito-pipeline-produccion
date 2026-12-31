@@ -31,6 +31,20 @@ eq("menos de 7 días con dato → sin techo",
    techo_dia(serie(date(2026, 3, 1), [300]*6), date(2026, 3, 12), 80), None)
 eq("sin historia → sin techo", techo_dia({}, date(2026, 3, 12), 80), None)
 
+print("\ntecho_dia · con lo que rinden las máquinas")
+f12 = date(2026, 3, 12)
+eq("mandan las máquinas, no la historia de la faena", techo_dia(h, f12, 50, {'2026-03-12': 260}), 260)
+eq("también cuando rinden menos que los mejores días", techo_dia(h, f12, 50, {'2026-03-12': 140}), 140)
+eq("nunca menos que el plan", techo_dia(h, f12, 150, {'2026-03-12': 140}), 150)
+eq("conteos del jefe: no pasa de lo que logra la faena", techo_dia(h, f12, 50, {'2026-03-12': 900}, True), 190)
+eq("ese día sin dato de máquinas → el de la faena", techo_dia(h, f12, 50, {'2026-03-12': None}), 190)
+eq("faena sin historia, con máquinas conocidas", techo_dia({}, f12, 50, {'2026-03-12': 120}), 120)
+import meta_dia as md
+md.PISO_PLAN = False
+eq("sin piso la meta sigue a las máquinas aunque sea menos que el plan",
+   meta_dia(2000, 1, 150, techo_dia(h, f12, 150, {'2026-03-12': 140})), Meta(140, True, 2000))
+md.PISO_PLAN = True
+
 print("\nmeta_dia")
 eq("al día: la exigida", meta_dia(1000, 5, 150, 300), Meta(200, False, 200))
 eq("adelantada: piso en el plan", meta_dia(100, 5, 150, 300), Meta(150, False, 150))
@@ -80,6 +94,11 @@ pg = inf.prod_general(jul([200.]*20), 6000, 2026, 4, 20)
 eq("al día: texto de siempre", ("Meta día para llegar" in inf.nota_meta_dia(pg), pg['topada']), (True, False))
 pg = inf.prod_general(jul([100.]*30), 6000, 2026, 4, 30)
 eq("mes cerrado: no pide meta", ("Mes cerrado" in inf.nota_meta_dia(pg), "faltaron <b>3,000" in inf.nota_meta_dia(pg)), (True, True))
+
+pg = inf.prod_general(jul([100.]*29), 6000, 2026, 4, 29, historia=prev, equipos={
+    'dias': {'2026-04-30': 240}, 'equipos': {'2026-04-30': [dict(eq='PM-99', dias=40, m3h=30.0, horas=8.0, m3=240.0)]}})
+eq("la nota dice de qué máquina sale el número",
+   (pg['meta_dia_req'], "PM-99: 30.0 m³/h × 8.0 h = 240 m³" in inf.nota_meta_dia(pg)), (240, True))
 
 print("\ninforme · hoja completa, faena muy atrasada a dos días del cierre")
 g = pd.DataFrame([dict(faena="M7", dia=f"2026-04-{d:02d}", predio="1", especie="PIRA",

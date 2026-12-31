@@ -20,7 +20,7 @@ from datetime import date, datetime
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
 from normalizar_produccion import normalizar, faena_cerrada  # noqa: E402
-from meta_dia import (cargar_historia, corto, unir_historia, metas_del_mes,  # noqa: E402
+from meta_dia import (cargar_capacidad, cargar_historia, corto, equipos_dia, unir_historia, metas_del_mes,  # noqa: E402
                       ritmo_cierre, meta_total)
 
 # VMA por faena desde kpis.json (lo genera compute_kpis con árboles del PG;
@@ -490,21 +490,23 @@ for _, r in daily.iterrows():
     if d not in grid: grid[d] = {}
     grid[d][t] = round(float(r['Vol']),1)
 
-# ── META DEL DÍA (meta_dia.py: piso en el plan, techo en los mejores días de la faena) ──────
+# ── META DEL DÍA (meta_dia.py: piso en el plan, techo en lo que rinden sus máquinas) ──────
 # Se calcula ACÁ y el JS solo la lee, para que el dashboard, la grilla de Telegram y el informe
 # de faena no puedan dar números distintos. {faena: {día: [m³, con tope, exigida sin tope]}}
 _ops = [d for d in range(1, DM + 1) if _habil(MES, d)]
 _previa = cargar_historia()
+_capac = cargar_capacidad()   # lo que rinden las máquinas de cada faena (capacidad_equipos.py)
 _cerrada = {t: faena_cerrada(t, ANIO, MES, daily.loc[daily['Team'] == t, 'Dia'].max()
                              if (daily['Team'] == t).any() else None) for t in TEAMS}
 metas_dia, ritmos = {}, {}
 for t in TEAMS:
     _prod = {d: v.get(t, 0) for d, v in grid.items()}
     _prev = _previa.get(corto(t))
-    metas_dia[t] = metas_del_mes(METAS[t], _prod, _ops, ANIO, MES, _prev)
+    _eq = equipos_dia(_capac, corto(t))
+    metas_dia[t] = metas_del_mes(METAS[t], _prod, _ops, ANIO, MES, _prev, _eq)
     ritmos[t] = None if _cerrada[t] else ritmo_cierre(
         METAS[t], sum(_prod.values()), DR, DT, unir_historia(_prev, f"{ANIO}-{MES:02d}", _prod),
-        ANIO, MES, ULTIMO_DIA)
+        ANIO, MES, ULTIMO_DIA, _eq)
 _plan_tot = sum(METAS.values()) / DT if DT else 0
 metas_dia_tot, _ac = {}, 0.0
 for d in range(1, DM + 1):
@@ -1641,10 +1643,10 @@ semaforoEl.innerHTML = `
 `;
 
 // ── Ritmo de cierre: m³/día que se piden desde mañana (null = mes o faena cerrada) ──
-// '*' = con tope: la meta del mes pide más de lo que la faena logra en sus mejores días.
+// '*' = con tope: la meta del mes pide más de lo que rinden sus máquinas en un día bueno.
 const ritmoVal = r => r ? r[0] : null;
 const ritmoTxt = r => r ? fmt(Math.round(r[0])) + (r[1] ? '*' : '') : '—';
-const TOPE_TXT = '* con tope: lo que la faena logró en los mejores días del último mes. La meta del mes pide más que eso.';
+const TOPE_TXT = '* con tope: lo que rinden sus máquinas en un día bueno. La meta del mes pide más que eso.';
 
 // ── Alertas Ejecutivas ──────────────────────────────────
 const alertas = [];
@@ -1678,7 +1680,7 @@ D.kpis.forEach(k => {{
     alertas.push({{ tipo: 'advertencia', icono: '⚠️', valor: pctProy,
       titulo: `${{k.t}} — Proyección ajustada: ${{pctProy.toFixed(0)}}% de meta`,
       detalle: (r => (!r ? '' : r[1]
-        ? `La meta del mes pide más que sus mejores días. Meta del día con tope: ${{fmt(Math.round(r[0]))}} m³. `
+        ? `La meta del mes pide más de lo que rinden sus máquinas. Meta del día con tope: ${{fmt(Math.round(r[0]))}} m³. `
         : `Necesita ${{fmt(Math.round(r[0]))}} m³/día. `) + `Actual: ${{fmt(k.p)}} m³/día.`)(D.ritmo[k.t])
     }});
   }}
@@ -1732,7 +1734,7 @@ const FERIADOS_MES = new Set(cfg.fer || []);
 
 // META DEL DÍA — UNA SOLA REGLA EN DASHBOARD, PNG DE TELEGRAM E INFORME PDF. La calcula
 // meta_dia.py y aquí solo se lee: lo que falta ÷ los días operables que quedan, con PISO en el
-// plan lineal (César, 2026-10-08) y TECHO en lo que la faena logra en sus mejores días.
+// plan lineal (César, 2026-10-08) y TECHO en lo que rinden sus máquinas en un día bueno.
 // Semáforo DIARIO binario al 95% (regla escrita de Arauco): un 90% todos los días termina el
 // mes en 90%, sin llegar. El 90/60 sigue rigiendo la proyección y el cumplimiento del mes.
 const metaDelDia = (t, d) => ((D.metaDia[t] || {{}})[d] || [0])[0];
@@ -2494,7 +2496,7 @@ const dspEl = document.getElementById('diasSinProdTable');
   html += `<div style="margin-bottom:10px;display:flex;gap:14px;font-size:11px;color:#55606c;flex-wrap:wrap;align-items:center">
     <span><span style="display:inline-block;width:12px;height:12px;background:#2e9b3f;border-radius:2px;vertical-align:middle;margin-right:4px"></span>≥95% meta día</span>
     <span><span style="display:inline-block;width:12px;height:12px;background:#d8392b;border-radius:2px;vertical-align:middle;margin-right:4px"></span>&lt;95% meta día</span>
-    <span style="color:#8a949f">Meta día = lo que falta ÷ días que quedan, nunca menos que el plan ni más que los mejores días de la faena (percentil 90 de 30 días)</span>
+    <span style="color:#8a949f">Meta día = lo que falta ÷ días que quedan, nunca menos que el plan ni más que lo que rinden las máquinas de la faena en un día bueno</span>
     <span><span style="display:inline-block;width:12px;height:12px;background:#8a949f;border-radius:2px;vertical-align:middle;margin-right:4px"></span>Sin registro</span>
     <span><span style="display:inline-block;width:12px;height:12px;background:#d5d9e0;border-radius:2px;vertical-align:middle;margin-right:4px"></span>Feriado</span>
   </div>`;

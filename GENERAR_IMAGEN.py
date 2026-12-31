@@ -23,7 +23,7 @@ CSV_PROD = BASE_DIR / "Base2NOC.csv"
 CSV_TM   = BASE_DIR / "TiemposPerdidos.csv"
 sys.path.insert(0, str(BASE_DIR))
 from normalizar_produccion import normalizar, dia_en_curso, faena_cerrada  # noqa: E402
-from meta_dia import (cargar_historia, corto, unir_historia, metas_del_mes,  # noqa: E402
+from meta_dia import (cargar_capacidad, cargar_historia, corto, equipos_dia, unir_historia, metas_del_mes,  # noqa: E402
                       ritmo_cierre, meta_total as tope_total)
 
 TEAM_MAP = {
@@ -242,6 +242,7 @@ def generate():
 
     # Producción por faena y día + meses anteriores: de ahí sale el techo de la meta del día.
     _previa = cargar_historia()
+    _capac = cargar_capacidad()   # lo que rinden las máquinas de cada faena (capacidad_equipos.py)
     _prod_dia = {t: {int(r.Dia): float(r.Vol) for r in daily[daily['Team'] == t].itertuples()}
                  for t in TEAMS}
     _ops = [d for d in range(1, DM + 1) if not es_feriado(ANIO, MES, d)]
@@ -280,11 +281,12 @@ def generate():
         plan_dia = meta / DT
         avance_plan = plan_dia * DD
         dif_plan = acum - avance_plan
-        # Ritmo que falta por día, con piso en el plan y techo en los mejores días de la faena
+        # Ritmo que falta por día, con piso en el plan y techo en lo que rinden sus máquinas
         # (meta_dia.py). Con el mes cerrado no queda día donde ponerlo: antes el max(DR,1)
         # escupía la brecha entera como si fuera exigible mañana. Va '—'.
         _m = ritmo_cierre(meta, acum, DR, DT, unir_historia(
-            _previa.get(corto(t)), f"{ANIO}-{MES:02d}", _prod_dia[t]), ANIO, MES, _ULT)
+            _previa.get(corto(t)), f"{ANIO}-{MES:02d}", _prod_dia[t]), ANIO, MES, _ULT,
+            equipos_dia(_capac, corto(t)))
         ritmo = _m.m3 if _m else float('nan')
         # Faena cerrada (faenas_cerradas.json): ya no trabaja, así que no se le proyectan días
         # ni se le pide ritmo. Su proyección es lo producido.
@@ -621,7 +623,7 @@ def generate():
     # ── FILAS DIARIAS ──
     dias_con_datos = set(daily['Dia'].unique().astype(int))
     # META DEL DÍA = lo que falta ÷ días operables que quedan desde ese día, con PISO en el plan
-    # (meta ÷ DT) y TECHO en los mejores días de la faena. La regla vive en meta_dia.py y es la
+    # (meta ÷ DT) y TECHO en lo que rinden sus máquinas. La regla vive en meta_dia.py y es la
     # misma del dashboard y del informe de faena (César, 2026-10-08; techo, 2026-12-31). Semáforo
     # diario binario al 95% (regla de Arauco): un 90% todos los días termina el mes sin llegar.
     meta_dia_d = {}
@@ -718,7 +720,7 @@ def generate():
     # Footer
     pie = "produccion.millalemu.com"
     if hay_tope:
-        pie = "* Ritmo con tope: mejores días del último mes; la meta del mes pide más.  ·  " + pie
+        pie = "* Ritmo con tope: lo que rinden sus máquinas en un día bueno; la meta del mes pide más.  ·  " + pie
     t(fig_w/2, y_bottom - 0.12, pie, fs=F_FOOTER, c=MUTED, ha='center')
 
     plt.subplots_adjust(left=0, right=1, top=1, bottom=0)

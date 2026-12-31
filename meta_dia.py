@@ -2,8 +2,11 @@
 
     exigida = lo que falta para la meta del mes ÷ los días operables que quedan
     piso    = plan lineal (meta del mes ÷ días operables). César, 2026-10-08, confirmado 15-12.
-    techo   = lo que la faena logra en sus mejores días: percentil 90 de su producción diaria
-              en los últimos 30 días, nunca menos que el plan.
+    techo   = lo que rinden en un día bueno las máquinas que tiene la faena, en el bosque donde
+              está (capacidad_equipos.py), nunca menos que el plan. César, 2026-12-31: «debería
+              tener directa relación a la productividad de cada equipo».
+              Volteo y madereo salen de conteos que declara el jefe: ahí el techo tampoco pasa de
+              lo que la faena logra en sus mejores días (percentil 90 de los últimos 30).
     meta    = exigida, sin bajar del piso ni pasar del techo.
 
 POR QUÉ EL TECHO. Con la faena atrasada, cada día que pasa reparte el mismo atraso en menos
@@ -12,7 +15,8 @@ ha hecho en su mejor día. Un número imposible no orienta a nadie y deja el sem
 lo que pase. El atraso NO se esconde: cuando el techo actúa (`topada`), cada salida lo marca, y
 el informe dice que la meta del mes no se alcanza, el cierre proyectado y los m³ que faltarían.
 
-POCOS DATOS. Con menos de MIN_DIAS días con producción en la ventana (faena nueva, jefe que
+POCOS DATOS. Sin datos suficientes de alguna máquina del proceso, el techo es el de la faena: el
+percentil 90 de su producción diaria de los últimos 30 días. Y con menos de MIN_DIAS días con producción en la ventana (faena nueva, jefe que
 recién empezó a declarar volteo o madereo) no hay con qué estimar un techo y se pide el PLAN,
 igual que ya hacía el informe cuando no había ninguna declaración; ahí NO se afirma que la meta
 del mes no se alcance (`topada` queda en False), porque no hay datos para decirlo. Los días sin declarar o en
@@ -30,7 +34,10 @@ PERCENTIL = 0.90
 MIN_DIAS = 7           # un turno 7×7 completo
 M3_MINIMO = 1.0        # bajo 1 m³ no es un día de producción
 
+PISO_PLAN = True       # False = la meta puede bajar del plan si las máquinas rinden menos que él
+
 HISTORIA_JSON = Path(__file__).parent / "historia_diaria.json"
+CAPACIDAD_JSON = Path(__file__).parent / "capacidad_equipos.json"
 
 
 class Meta(NamedTuple):
@@ -47,14 +54,22 @@ def _percentil(vals, q):
     return v[i] if i + 1 >= len(v) else v[i] + (v[i + 1] - v[i]) * (pos - i)
 
 
-def techo_dia(historia, fecha, plan):
-    """Techo de la meta para `fecha` (date), con historia = {'AAAA-MM-DD': m³}. None = sin datos."""
+def techo_dia(historia, fecha, plan, equipos=None, declarado=False):
+    """Techo de la meta para `fecha` (date). None = sin datos.
+
+    historia = {'AAAA-MM-DD': m³ de la faena}; equipos = {'AAAA-MM-DD': m³ que rinden sus máquinas}.
+    declarado = el m³ sale de conteos del jefe (volteo, madereo): el techo no pasa del de la faena."""
+    piso = plan if PISO_PLAN else 0.0
     desde, hasta = (fecha - timedelta(days=VENTANA_DIAS)).isoformat(), fecha.isoformat()
     vals = [float(v) for f, v in (historia or {}).items()
             if desde <= f < hasta and v is not None and float(v) >= M3_MINIMO]
-    if len(vals) < MIN_DIAS:
-        return None
-    return max(_percentil(vals, PERCENTIL), plan)
+    faena = _percentil(vals, PERCENTIL) if len(vals) >= MIN_DIAS else None
+    maquinas = (equipos or {}).get(hasta)
+    if maquinas and declarado and faena is not None:
+        return max(min(maquinas, faena), piso)
+    if maquinas or faena is not None:
+        return max(maquinas or faena, piso)
+    return None
 
 
 def meta_dia(falta, dias, plan, techo):
@@ -63,7 +78,7 @@ def meta_dia(falta, dias, plan, techo):
     exigida = max(max(0.0, falta) / max(dias, 1), plan)
     if techo is None:
         return Meta(plan, False, exigida)
-    tope = max(techo, plan)
+    tope = max(techo, plan) if PISO_PLAN else techo
     # Medio m³ de holgura: en pantalla son el mismo número, no un aviso.
     topada = exigida > tope + 0.5
     return Meta(tope if topada else exigida, topada, exigida)
@@ -79,7 +94,7 @@ def unir_historia(previa, mes_key, del_mes):
     return h
 
 
-def metas_del_mes(meta_mes, produccion, ops, anio, mes, previa=None):
+def metas_del_mes(meta_mes, produccion, ops, anio, mes, previa=None, equipos=None):
     """{día: Meta} de los días operables del mes. produccion = {día: m³}; ops = días operables.
 
     La meta de cada día sale de lo que se llevaba hasta el día ANTERIOR."""
@@ -92,16 +107,16 @@ def metas_del_mes(meta_mes, produccion, ops, anio, mes, previa=None):
     for d in ops:
         acum = sum(v for x, v in produccion.items() if x < d)
         dias = sum(1 for x in ops if x >= d)
-        out[d] = meta_dia(meta_mes - acum, dias, plan, techo_dia(hist, date(anio, mes, d), plan))
+        out[d] = meta_dia(meta_mes - acum, dias, plan, techo_dia(hist, date(anio, mes, d), plan, equipos))
     return out
 
 
-def ritmo_cierre(meta_mes, acum, dias_rest, n_op, historia, anio, mes, ult_dia):
+def ritmo_cierre(meta_mes, acum, dias_rest, n_op, historia, anio, mes, ult_dia, equipos=None):
     """Lo que se pide por día DESDE MAÑANA hasta el cierre. None si ya no quedan días."""
     if dias_rest <= 0 or not meta_mes or not n_op:
         return None
     plan = meta_mes / n_op
-    techo = techo_dia(historia, date(anio, mes, ult_dia) + timedelta(days=1), plan)
+    techo = techo_dia(historia, date(anio, mes, ult_dia) + timedelta(days=1), plan, equipos)
     return meta_dia(meta_mes - acum, dias_rest, plan, techo)
 
 
@@ -122,6 +137,16 @@ def cargar_historia(ruta=HISTORIA_JSON):
         return json.loads(Path(ruta).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+
+
+def cargar_capacidad(ruta=CAPACIDAD_JSON):
+    """{faena corta: {proceso: {'dias': {'AAAA-MM-DD': m³}, 'equipos': {'AAAA-MM-DD': [detalle]}}}}. Sin archivo → {}."""
+    return cargar_historia(ruta)
+
+
+def equipos_dia(capacidad, faena, proceso='PROCESADO'):
+    """{'AAAA-MM-DD': m³ que rinden las máquinas de ese proceso}, o {} si no hay."""
+    return (((capacidad or {}).get(faena) or {}).get(proceso) or {}).get('dias') or {}
 
 
 def corto(team):
