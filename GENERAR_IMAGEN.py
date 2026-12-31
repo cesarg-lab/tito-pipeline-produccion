@@ -23,6 +23,8 @@ CSV_PROD = BASE_DIR / "Base2NOC.csv"
 CSV_TM   = BASE_DIR / "TiemposPerdidos.csv"
 sys.path.insert(0, str(BASE_DIR))
 from normalizar_produccion import normalizar, dia_en_curso, faena_cerrada  # noqa: E402
+from meta_dia import (cargar_historia, corto, unir_historia, metas_del_mes,  # noqa: E402
+                      ritmo_cierre, meta_total as tope_total)
 
 TEAM_MAP = {
     'S123':'Millalemu 1.1','S58':'Millalemu 1.2','S223':'Millalemu 1.3',
@@ -238,6 +240,13 @@ def generate():
     for c in ['TM_Mant','TM_Oper','TM_PP']:
         daily[c] = daily[c].fillna(0)
 
+    # Producción por faena y día + meses anteriores: de ahí sale el techo de la meta del día.
+    _previa = cargar_historia()
+    _prod_dia = {t: {int(r.Dia): float(r.Vol) for r in daily[daily['Team'] == t].itertuples()}
+                 for t in TEAMS}
+    _ops = [d for d in range(1, DM + 1) if not es_feriado(ANIO, MES, d)]
+    metas_cierre = {}
+
     # KPIs por equipo
     team_data = {}
     total_acum = 0; total_hrs = 0; total_tm_mant = 0; total_proy = 0
@@ -271,14 +280,19 @@ def generate():
         plan_dia = meta / DT
         avance_plan = plan_dia * DD
         dif_plan = acum - avance_plan
-        # Ritmo que falta por día. Con el mes cerrado no queda día donde ponerlo: antes el
-        # max(DR,1) escupía la brecha entera como si fuera exigible mañana. Va '—'.
-        ritmo = max((meta - acum) / DR, plan_dia) if DR > 0 else float('nan')   # piso en el plan
+        # Ritmo que falta por día, con piso en el plan y techo en los mejores días de la faena
+        # (meta_dia.py). Con el mes cerrado no queda día donde ponerlo: antes el max(DR,1)
+        # escupía la brecha entera como si fuera exigible mañana. Va '—'.
+        _m = ritmo_cierre(meta, acum, DR, DT, unir_historia(
+            _previa.get(corto(t)), f"{ANIO}-{MES:02d}", _prod_dia[t]), ANIO, MES, _ULT)
+        ritmo = _m.m3 if _m else float('nan')
         # Faena cerrada (faenas_cerradas.json): ya no trabaja, así que no se le proyectan días
         # ni se le pide ritmo. Su proyección es lo producido.
         if faena_cerrada(t, ANIO, MES, td['Dia'].max() if len(td) else None):
             proy = acum
             ritmo = float('nan')
+            _m = None
+        metas_cierre[t] = _m
         rendimiento = acum / hrs if hrs > 0 else 0
         # Disponibilidad = (1 - TM_Mantención / Turno) × 100
         # tm_mant en minutos, turno_seg en segundos → ambos a minutos
@@ -290,7 +304,7 @@ def generate():
         team_data[t] = {
             'meta': meta, 'plan_dia': plan_dia, 'acum': acum,
             'avance_plan': avance_plan, 'dif_plan': dif_plan,
-            'proy': proy, 'ritmo': ritmo, 'rendimiento': rendimiento,
+            'proy': proy, 'ritmo': ritmo, 'topada': bool(_m and _m.topada), 'rendimiento': rendimiento,
             'tm_mant_hrs': tm_mant / 60, 'disp': disp, 'prom': prom,
         }
 
@@ -302,7 +316,10 @@ def generate():
     plan_dia_total = meta_total / DT
     avance_plan_total = plan_dia_total * DD
     dif_total = total_acum - avance_plan_total
-    ritmo_total = max((meta_total - total_acum) / DR, plan_dia_total) if DR > 0 else float('nan')
+    _rt = (tope_total(max((meta_total - total_acum) / DR, plan_dia_total), metas_cierre.values())
+           if DR > 0 else None)
+    ritmo_total = _rt.m3 if _rt else float('nan')
+    hay_tope = any(m and m.topada for m in metas_cierre.values())
     rend_total = total_acum / total_hrs if total_hrs > 0 else 0
     turno_min_total = total_turno_seg / 60
     disp_total = (1 - total_tm_mant / turno_min_total) * 100 if turno_min_total > 0 else 100
@@ -556,7 +573,9 @@ def generate():
             'big'),
         ('Av.Plan',    lambda tm: fmt(team_data[tm]['avance_plan']),      fmt(avance_plan_total),    '#F5F7FA', None, False, TXT),
         ('Dif.Plan',   lambda tm: fmt(team_data[tm]['dif_plan']),         fmt(dif_total),            '#EBF0F5', lambda tm: RED if team_data[tm]['dif_plan']<0 else TXT, 'red_bold', RED if dif_total<0 else TXT),
-        ('Ritmo',      lambda tm: fmt(team_data[tm]['ritmo']),            fmt(ritmo_total),          '#F5F7FA', lambda tm: RED if team_data[tm]['ritmo']>team_data[tm]['prom'] else TXT, 'red_bold', RED if ritmo_total>prom_total else TXT),
+        ('Ritmo*' if hay_tope else 'Ritmo',
+                       lambda tm: fmt(team_data[tm]['ritmo']) + ('*' if team_data[tm]['topada'] else ''),
+                                                                          fmt(ritmo_total) + ('*' if _rt and _rt.topada else ''),          '#F5F7FA', lambda tm: RED if team_data[tm]['ritmo']>team_data[tm]['prom'] else TXT, 'red_bold', RED if ritmo_total>prom_total else TXT),
         ('m³/hr',      lambda tm: f"{team_data[tm]['rendimiento']:.1f}",  f"{rend_total:.1f}",       '#EBF0F5', lambda tm: RED if team_data[tm]['rendimiento']<15 else TXT, 'red_bold', RED if rend_total<15 else TXT),
         ('TM(h)',      lambda tm: f"{team_data[tm]['tm_mant_hrs']:.1f}",  f"{total_tm_mant/60:.1f}", '#F5F7FA', lambda tm: RED if team_data[tm]['tm_mant_hrs']>33 else TXT, 'red_bold', RED if total_tm_mant/60>33 else TXT),
         ('L/m³',       lambda tm: f2(lm3_team(tm)),                         f2(lm3_total),             '#EEF6E8', lambda tm: lm3_color(lm3_team(tm), tm), 'red_bold', lm3_color(lm3_total, '_TOTAL')),
@@ -602,19 +621,15 @@ def generate():
     # ── FILAS DIARIAS ──
     dias_con_datos = set(daily['Dia'].unique().astype(int))
     # META DEL DÍA = lo que falta ÷ días operables que quedan desde ese día, con PISO en el plan
-    # (meta ÷ DT). Misma regla que el dashboard (metaDiaPiso) y el informe de faena (César,
-    # 2026-10-08). Semáforo diario binario al 95% (regla de Arauco): un 90% todos los días
-    # termina el mes sin llegar.
-    meta_dia_eq = {t: (METAS.get(t, 0) / DT if DT else 0) for t in TEAMS}   # plan (piso)
-    _ops = [d for d in range(1, DM + 1) if not es_feriado(ANIO, MES, d)]
+    # (meta ÷ DT) y TECHO en los mejores días de la faena. La regla vive en meta_dia.py y es la
+    # misma del dashboard y del informe de faena (César, 2026-10-08; techo, 2026-12-31). Semáforo
+    # diario binario al 95% (regla de Arauco): un 90% todos los días termina el mes sin llegar.
     meta_dia_d = {}
     for _t in TEAMS:
-        _ac = 0.0
-        for _d in range(1, DM + 1):
-            _dr = len([x for x in _ops if x >= _d])
-            _m = METAS.get(_t, 0)
-            meta_dia_d[(_t, _d)] = max((_m - _ac) / _dr, meta_dia_eq[_t]) if (_dr and _m) else 0
-            _ac += grid.get(_d, {}).get(_t, 0)
+        _prod = {d: grid.get(d, {}).get(_t, 0) for d in range(1, DM + 1)}
+        for _d, _mt in metas_del_mes(METAS.get(_t, 0), _prod, _ops, ANIO, MES,
+                                     _previa.get(corto(_t))).items():
+            meta_dia_d[(_t, _d)] = _mt.m3
     for di, dia in enumerate(dias):
         yc -= ROW_H
         ym = yc + ROW_H/2
@@ -701,7 +716,10 @@ def generate():
     ax.plot([fig_w, fig_w], [y_bottom, y_top_grid], color=PRIMARY, lw=1.2, clip_on=False)
 
     # Footer
-    t(fig_w/2, y_bottom - 0.12, "produccion.millalemu.com", fs=F_FOOTER, c=MUTED, ha='center')
+    pie = "produccion.millalemu.com"
+    if hay_tope:
+        pie = "* Ritmo con tope: mejores días del último mes; la meta del mes pide más.  ·  " + pie
+    t(fig_w/2, y_bottom - 0.12, pie, fs=F_FOOTER, c=MUTED, ha='center')
 
     plt.subplots_adjust(left=0, right=1, top=1, bottom=0)
     fig.savefig(str(OUTPUT), dpi=DPI, bbox_inches='tight',

@@ -16,6 +16,7 @@ Uso:  python3 generar_informe_faena.py [pg_historico.json]
 Salida: Informe_Faena.html
 """
 import sys, calendar
+from datetime import date as _date
 import html as _html
 from pathlib import Path
 import pandas as pd, numpy as np
@@ -28,6 +29,8 @@ from generar_tablero_faena import (
 )
 
 from normalizar_produccion import faena_cerrada  # noqa: E402
+from meta_dia import (  # noqa: E402
+    meta_dia as calc_meta_dia, techo_dia, unir_historia, cargar_historia, ritmo_cierre)
 
 BASE = Path(__file__).parent
 FAENA_ORDER = ['M1.1','M1.2','M1.3','M1.4','M5','M7','M9','M11','M17']
@@ -84,6 +87,7 @@ td.ok{background:#bfdc9c;font-weight:700;color:#1e3a01;box-shadow:inset 3px 0 0 
    neutros a propósito — si el verde también los pinta a ellos deja de querer decir
    "cumplió la meta" y vuelve a ser decoración. */
 td.dato{font-weight:600;color:#333}
+td.tope{font-style:italic;color:#8a5a00} /* meta día con tope: el mes pedía más */
 td.bajo{background:#fbeaea;font-weight:700;color:#943126}
 td.gu{background:#f4f7fb;color:#1A5276;font-weight:600} /* guía / teórico */
 /* Ficha por proceso (Producción General). Reemplaza la tira de 7 celdas que hablaba solo
@@ -216,7 +220,7 @@ def fmt(x, dec=0):
         return "—"
 
 
-def prod_general(jul, meta_mes, anio, mes, ult_dia, kpi=None, dr_kpi=None):
+def prod_general(jul, meta_mes, anio, mes, ult_dia, kpi=None, dr_kpi=None, historia=None):
     """Producción General. Si hay registro del kpis.json (kpi) usa su AVANCE y PROYECCIÓN para
     CALZAR con la pestaña KPIs; si no, recalcula. Devuelve dict con todos los campos."""
     n_mes, ops = dias_operables(anio, mes)
@@ -241,11 +245,39 @@ def prod_general(jul, meta_mes, anio, mes, ult_dia, kpi=None, dr_kpi=None):
     # PISO EN EL PLAN (César, 2026-10-08): si vas adelantado la meta móvil BAJA y pedía trozar
     # menos que el plan — invita a aflojar. La meta del día es la MAYOR entre lo que falta ÷ los
     # días que quedan y el plan lineal. Misma regla en el dashboard y en el PNG de Telegram.
-    meta_dia_req = max(max(0.0, (meta_mes - acum)) / dias_rest, plan_diario)
+    # TECHO (2026-12-31): nunca más que lo que la faena logra en sus mejores días. Ver meta_dia.py.
+    if historia is None:
+        historia = unir_historia({}, f"{anio}-{mes:02d}",
+                                 {int(k[8:10]): float(v) for k, v in jul.groupby('dia').m3.sum().items()})
+    _m = ritmo_cierre(meta_mes, acum, dias_rest, n_op, historia, anio, mes, ult_dia)
+    meta_dia_req = _m.m3 if _m else plan_diario
+    # Mes sin días por delante: no hay a quién pedirle una meta del día (dias_rest tiene piso 1).
+    mes_cerrado = (int(dr_kpi) <= 0) if (kpi and dr_kpi is not None) else (n_op - op_hasta <= 0)
     return dict(meta_mes=meta_mes, avance_plan=avance_plan, avance_real=acum, cumpl=cumpl,
                 proy=proy, plan_diario=plan_diario, real_diario=real_dia,
                 recuperar=recuperar, meta_dia_req=meta_dia_req, dias_rest=dias_rest,
+                topada=bool(_m and _m.topada), mes_cerrado=mes_cerrado,
                 n_op=n_op, op_hasta=op_hasta, cumple_plan=(cumpl >= 100))
+
+
+def nota_meta_dia(pg):
+    """Línea "Meta del día" de Producción General. Con el techo actuando dice las tres cosas que
+    el número solo ya no muestra: que la meta del mes no se alcanza, dónde cierra y cuánto falta."""
+    falta = max(0.0, pg['meta_mes'] - pg['proy'])
+    if pg['mes_cerrado']:
+        fin = (f"faltaron <b>{fmt(pg['meta_mes'] - pg['avance_real'])} m³</b> para la meta"
+               if pg['avance_real'] < pg['meta_mes'] else "se cumplió la meta")
+        return (f"<div class=q><b>Mes cerrado</b> (procesado): {fmt(pg['avance_real'])} de "
+                f"{fmt(pg['meta_mes'])} m³, {fin}. <b>Real diario</b>: {fmt(pg['real_diario'])} m³.</div>")
+    n = int(pg['dias_rest'])
+    quedan = "queda <b>1</b> día operable" if n == 1 else f"quedan <b>{n}</b> días operables"
+    base = f"{fmt(pg['meta_dia_req'])} m³ · <b>Real diario</b>: {fmt(pg['real_diario'])} m³ · {quedan}."
+    if not pg['topada']:
+        return f"<div class=q><b>Meta día para llegar</b> (procesado): {base}</div>"
+    return (f"<div class=q><b>Meta del día</b> (procesado): {base}</div>"
+            f"<div class=recu><b>La meta del mes no se alcanza</b> ni rindiendo todos los días como en "
+            f"los mejores días del último mes. Cierre proyectado: <b>{fmt(pg['proy'])}</b> de {fmt(pg['meta_mes'])} m³; "
+            f"faltarían <b>{fmt(falta)} m³</b>.</div>")
 
 
 def plan_productividad(fa, jul, cell):
@@ -1275,7 +1307,8 @@ def guia_tabla(tec, esp, cell, teo, vma=None):
             "<th>Meta<br>[m³/hr]</th><th>Teórico<br>[m³/hr]</th></tr>" + filas + "</table>")
 
 
-def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_p=None, wia=None):
+def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_p=None, wia=None,
+          historia=None):
     mes_key = g.dia.str[:7].max()
     anio, mes = int(mes_key[:4]), int(mes_key[5:7])
     jul = g[(g.faena == fa) & (g.dia.str[:7] == mes_key)].copy()
@@ -1297,7 +1330,10 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
     tec = jul.tec.mode().iat[0]
 
     kpi_fa = (kpis or {}).get('por_faena', {}).get(fa)
-    pg = prod_general(jul, meta_mes, anio, mes, ult_dia, kpi_fa, (kpis or {}).get('dr'))
+    # m³ por día de los últimos meses: de ahí sale el techo de la meta del día (meta_dia.py).
+    hist_pro = unir_historia(historia, mes_key,
+                             {int(k[8:10]): float(v) for k, v in jul.groupby('dia').m3.sum().items()})
+    pg = prod_general(jul, meta_mes, anio, mes, ult_dia, kpi_fa, (kpis or {}).get('dr'), hist_pro)
     # Faena cerrada (faenas_cerradas.json): ya no trabaja; su proyección es lo producido y no
     # se le pide meta diaria para llegar.
     cerrada = faena_cerrada(fa, anio, mes, ult_dia)
@@ -1516,7 +1552,18 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
     # RETIRARON: desde que Producción General es una ficha por proceso, el cumplimiento y la
     # proyección están en su propia columna, tres bloques más arriba. Repetirlos costaba
     # 3,2 mm en una hoja a la que le sobraban 52,8.
-    cumpl_block = (
+    # Con el techo actuando, "a recuperar X m³/día" es el mismo imposible con otro nombre: se
+    # informa el atraso completo y que ya no cabe en los días que quedan.
+    _dq = int(pg['dias_rest'])
+    _quedan = "el día operable que queda" if _dq == 1 else f"los {_dq} días operables que quedan"
+    if pg['mes_cerrado'] or cerrada:
+        cumpl_block = ""
+    elif pg['topada']:
+        cumpl_block = (
+            f"<div class=recu>Atraso contra el plan: <b>{fmt(max(0.0, pg['avance_plan'] - pg['avance_real']))} m³</b>. "
+            f"No se alcanza a recuperar en {_quedan}.</div>")
+    else:
+        cumpl_block = (
         f"<div class=recu>Volumen a recuperar: <b>{fmt(pg['recuperar'])} m³/día</b> "
         f"(sobre {pg['dias_rest']} "
         f"{'día operable restante' if int(pg['dias_rest']) == 1 else 'días operables restantes'})"
@@ -1672,6 +1719,31 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
         if amarilla > n_mes:
             amarilla = None
     ult_fila = amarilla or (max(hoy_dia, ult_dia) if hoy_dia else n_mes)
+    # Historia por proceso para el techo. Volteo y madereo: lo que declaró el jefe, de este mes y
+    # de los anteriores (la RPC trae todo). Un día sin declarar NO entra: no es un cero.
+    def _prod_jefe(iso, clave, arb):
+        v = av_dias.get(iso) or {}
+        if v.get(clave) is not None:
+            return float(v[clave])
+        _vm = vma_noc_dia.get(int(iso[8:10])) if iso[:7] == mes_key else None
+        return v[arb] * _vm if (v.get(arb) is not None and _vm) else None
+
+    hist_p = {p: {str(k)[:10]: _prod_jefe(str(k)[:10], c, a) for k in av_dias}
+              for p, c, a in (('VOLTEO', 'vol_dia', 'arb_vol_dia'),
+                              ('MADEREO', 'mad_dia', 'arb_mad_dia'))}
+
+    def _meta_d(falta, d, meta_p, hist):
+        """Meta del día d de un proceso, con lo que le faltaba al empezar ese día."""
+        plan_p = meta_p / max(len(ops), 1)
+        dias = len([x for x in ops if x >= d]) or 1
+        return calc_meta_dia(falta, dias, plan_p, techo_dia(hist, _date(anio, mes, d), plan_p))
+
+    def _md_td(m3, topada):
+        if topada:
+            return (f"<td class=tope title='Con tope: lo que la faena logra en sus mejores días. "
+                    f"Para llegar a la meta del mes habría que hacer más'>{fmt(m3)}</td>")
+        return f"<td>{fmt(m3)}</td>"
+
     for d in range(1, ult_fila+1):
         es_op = not es_feriado(anio, mes, d)   # se trabaja todos los días
         saldo_previo = saldo        # lo que faltaba al EMPEZAR el día → da la meta de ese día
@@ -1767,31 +1839,29 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
                 cel = _real_td(prod, None) if real is None else real
                 return f"<td class=bl></td><td class=bl></td>{cel}"
             sal = fmt(prev_p.get(proc, m)) if dias_con_flujo else "<span class=pr>—</span>"
+            mnum = None              # meta día en número, para el semáforo
             if not es_op:
-                mdia = "—"
+                mdia = "<td>—</td>"
             elif not dias_con_flujo:
                 # SIN NINGUNA declaración en el mes, la meta dinámica se dispara sola: el saldo
                 # nunca baja, los días restantes sí, y para fin de mes pide un número absurdo
                 # (M1.1 llegaba a 4.721 m³/día). Con cero datos lo honesto es el PLAN LINEAL, y
                 # el saldo va en "—" en vez de repetir la meta entera 31 veces como si nada se
                 # hubiera hecho. Al primer día declarado, las dos columnas pasan a ser dinámicas.
-                mdia = fmt(m / max(len(ops), 1))
+                mnum = m / max(len(ops), 1)
+                mdia = _md_td(mnum, False)
             else:
-                # Misma meta día dinámica que el procesado: lo que falta, repartido en los días
-                # que quedan desde hoy.
-                dias_desde_d = len([x for x in ops if x >= d]) or 1
-                mdia = fmt(max(max(0.0, prev_p.get(proc, m)) / dias_desde_d,
-                               m / max(len(ops), 1)))      # piso en el plan
-            # El semáforo compara contra la meta día que se acaba de calcular. `mdia` viene
-            # formateado con separador de miles, así que se rehace el número para comparar.
+                # Misma meta día que el procesado (piso en el plan, techo en sus mejores días).
+                # Aquí el techo importa el doble: un día SIN DECLARAR no descuenta del saldo, así
+                # que la exigencia sube por falta de dato y no solo por atraso.
+                _mp = _meta_d(prev_p.get(proc, m), d, m, hist_p[proc])
+                mnum = _mp.m3
+                mdia = _md_td(mnum, _mp.topada)
+            # El semáforo compara contra el NÚMERO, no contra el texto: releer "1,234" cambiando
+            # la coma por punto daba 1,234 m³, y toda meta sobre 1.000 salía en verde.
             if real is None:
-                mnum = None
-                try:
-                    mnum = float(str(mdia).replace('.', '').replace(',', '.'))
-                except ValueError:
-                    mnum = None
                 real = _real_td(prod, mnum)
-            return f"<td>{sal}</td><td>{mdia}</td>{real}"
+            return f"<td>{sal}</td>{mdia}{real}"
 
         # Conteos del jefe: lo que él OBSERVÓ, no derivado. Vacío = no declaró ese día;
         # un 0 acá sería declarar por él que no volteó, que es otra cosa.
@@ -1822,20 +1892,19 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
         # no sabe cómo viene el mes.
         pm_ac = fmt(saldo_previo)
         if not es_op:
-            pm_di = "—"
+            pm_di = "<td>—</td>"
         elif d == amarilla and d == ult_dia + 1:
             # Fila amarilla (el día que viene, justo después de lo notificado): muestra el MISMO
             # número que "Meta día p/ llegar" de Producción General: lo que exige de aquí en
             # adelante. Evita dos "metas del día" distintas en la misma hoja.
-            pm_di = fmt(pg['meta_dia_req'])
+            pm_di = _md_td(pg['meta_dia_req'], pg['topada'])
         else:
             # Días pasados: lo que ESE día había que trozar, con lo que se llevaba hasta el
             # anterior repartido en los días que quedaban desde ahí.
-            dias_desde_d = len([x for x in ops if x >= d]) or 1
-            pm_di = fmt(max(max(0.0, saldo_previo) / dias_desde_d,
-                            meta_mes / max(len(ops), 1)))  # piso en el plan
+            _mp = _meta_d(saldo_previo, d, meta_mes, hist_pro)
+            pm_di = _md_td(_mp.m3, _mp.topada)
         rr = f"<td class=nf>{fmt(real)}</td>" if real is not None else "<td class=bl></td>"
-        pro = f"<td>{pm_ac}</td><td>{pm_di}</td>{rr}{tp_cell(d,'PROCESADO')}"
+        pro = f"<td>{pm_ac}</td>{pm_di}{rr}{tp_cell(d,'PROCESADO')}"
         # CLASIFICADO: lo hace la GM (excavadora) sobre lo que trozó el PM. Si NO está en pana
         # clasifica TODA la madera del procesador → su Real Día es el mismo m³ del NOC.
         # Cuando la GM se empana el PM sigue trozando y queda madera sin clasificar: ese
@@ -1989,9 +2058,7 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
         # Las dos cifras del procesado que el jefe usa a diario y que no son por proceso.
         + (f"<div class=q><b>Faena cerrada</b>: último día trabajado el {ult_dia:02d}-{mes:02d}. "
            f"No se proyectan más días: la proyección del mes es lo producido.</div>" if cerrada else
-           f"<div class=q><b>Meta día para llegar</b> (procesado): {fmt(pg['meta_dia_req'])} m³ "
-           f"· <b>Real diario</b>: {fmt(pg['real_diario'])} m³ · quedan "
-           f"<b>{pg['dias_rest']}</b> días operables.</div>")
+           nota_meta_dia(pg))
         + (f"<div class=cob><b>Volteo y madereo</b>: el NOC no los mide, su Real son los días "
            f"que declaró el jefe ({dias_vol_mes} y {dias_mad_mes} de {op_hasta}). El "
            f"<b>Cumplimiento</b> va contra el plan de ESOS días; la <b>Proyección</b> se calla "
@@ -2354,7 +2421,7 @@ def sheet(fa, g, cell, teo, meta_mes, cap, cmms=None, kpis=None, bn=None, metas_
 </div></header>
 <h2>Producción — tabla diaria por proceso</h2>{diaria}
 <h2>Tiempos perdidos del mes</h2>{tp_acum}{tp_detalle}
-<div class=foot>Verde claro = hay dato · <b>verde fuerte con barra</b> = ese día alcanzó su meta día (95%, regla de Arauco) · <b>rojo</b> = no la alcanzó · <i>rep.</i> = lo declara el jefe en el CMMS · <b>T.P</b> = horas del proceso completo (horas de las máquinas ÷ n° de máquinas del proceso; tope = jornada) · <b>✓</b> en T.P = hubo pre-uso y NO se declaró tiempo perdido (turno limpio); <b>s/p</b> = sin pre-uso, no se sabe · <b>*</b> = colchón declarado por el jefe, no producción del día · <b>fila amarilla</b> = el día que viene (el primero sin notificar): trae el mínimo de m³ de cada proceso. <b>Saldo</b> = lo que falta para la meta. <b>Meta día</b> = lo que falta ÷ los días que quedan, nunca menos que el plan (meta del mes ÷ días operables).</div>
+<div class=foot>Verde claro = hay dato · <b>verde fuerte con barra</b> = ese día alcanzó su meta día (95%, regla de Arauco) · <b>rojo</b> = no la alcanzó · <i>rep.</i> = lo declara el jefe en el CMMS · <b>T.P</b> = horas del proceso completo (horas de las máquinas ÷ n° de máquinas del proceso; tope = jornada) · <b>✓</b> en T.P = hubo pre-uso y NO se declaró tiempo perdido (turno limpio); <b>s/p</b> = sin pre-uso, no se sabe · <b>*</b> = colchón declarado por el jefe, no producción del día · <b>fila amarilla</b> = el día que viene (el primero sin notificar): trae el mínimo de m³ de cada proceso. <b>Saldo</b> = lo que falta para la meta. <b>Meta día</b> = lo que falta ÷ los días que quedan, nunca menos que el plan (meta del mes ÷ días operables) ni más que lo que la faena logra en sus mejores días (percentil 90 de sus últimos 30 días); <i>en cursiva</i> = actuó ese tope: la meta del mes pedía más.</div>
 {otros}
 </div>"""
 
@@ -2561,6 +2628,7 @@ def main():
     kpis = datos_kpis()
     bn = cargar_bn()      # acta + stock del NOC (reporte BN)
     wia = datos_wialon()  # desplazamiento diario del GPS
+    historia = cargar_historia()   # m³ por día de los meses anteriores (techo de la meta día)
     tm = datos_tm()       # top causas de tiempo perdido del NOC
 
     logo_img = ('<img src="' + LOGO + '">') if LOGO else ''
@@ -2597,7 +2665,7 @@ def main():
         }
 
     hojas = {fa: sheet(fa, g, cell, teo, metas.get(fa, METAS_DEFAULT.get(fa, 0)), cap.get(fa),
-                       cmms, kpis, bn, metas_proc.get(fa), wia)
+                       cmms, kpis, bn, metas_proc.get(fa), wia, historia.get(fa))
              for fa in faenas}
     sheets = "".join(hojas[fa] for fa in faenas)
 

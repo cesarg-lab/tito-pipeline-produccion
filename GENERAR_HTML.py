@@ -20,6 +20,8 @@ from datetime import date, datetime
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
 from normalizar_produccion import normalizar, faena_cerrada  # noqa: E402
+from meta_dia import (cargar_historia, corto, unir_historia, metas_del_mes,  # noqa: E402
+                      ritmo_cierre, meta_total)
 
 # VMA por faena desde kpis.json (lo genera compute_kpis con árboles del PG;
 # Base2NOC no trae árboles, así la ficha muestra el mismo VMA que la pestaña KPIs).
@@ -487,6 +489,36 @@ for _, r in daily.iterrows():
     d = int(r['Dia']); t = r['Team']
     if d not in grid: grid[d] = {}
     grid[d][t] = round(float(r['Vol']),1)
+
+# ── META DEL DÍA (meta_dia.py: piso en el plan, techo en los mejores días de la faena) ──────
+# Se calcula ACÁ y el JS solo la lee, para que el dashboard, la grilla de Telegram y el informe
+# de faena no puedan dar números distintos. {faena: {día: [m³, con tope, exigida sin tope]}}
+_ops = [d for d in range(1, DM + 1) if _habil(MES, d)]
+_previa = cargar_historia()
+_cerrada = {t: faena_cerrada(t, ANIO, MES, daily.loc[daily['Team'] == t, 'Dia'].max()
+                             if (daily['Team'] == t).any() else None) for t in TEAMS}
+metas_dia, ritmos = {}, {}
+for t in TEAMS:
+    _prod = {d: v.get(t, 0) for d, v in grid.items()}
+    _prev = _previa.get(corto(t))
+    metas_dia[t] = metas_del_mes(METAS[t], _prod, _ops, ANIO, MES, _prev)
+    ritmos[t] = None if _cerrada[t] else ritmo_cierre(
+        METAS[t], sum(_prod.values()), DR, DT, unir_historia(_prev, f"{ANIO}-{MES:02d}", _prod),
+        ANIO, MES, ULTIMO_DIA)
+_plan_tot = sum(METAS.values()) / DT if DT else 0
+metas_dia_tot, _ac = {}, 0.0
+for d in range(1, DM + 1):
+    if d in _ops:
+        _ex = max((sum(METAS.values()) - _ac) / len([x for x in _ops if x >= d]), _plan_tot)
+        # Una faena ya desarmada no aporta: su atraso no se le puede pedir a nadie.
+        _ab = [metas_dia[t].get(d) for t in TEAMS
+               if not (_cerrada[t] and d > max([x for x, v in grid.items() if v.get(t, 0) > 0], default=0))]
+        metas_dia_tot[d] = meta_total(_ex, _ab)
+    _ac += sum(grid.get(d, {}).values())
+_acum_tot = sum(sum(v.values()) for v in grid.values())
+ritmo_tot = (meta_total(max((sum(METAS.values()) - _acum_tot) / DR, _plan_tot), ritmos.values())
+             if DR > 0 else None)
+_js = lambda m: None if m is None else [round(m.m3, 1), bool(m.topada), round(m.exigida, 1)]
 
 # Grid de TM Mantención y HrsEf por dia/equipo
 gridTM = {}
@@ -1047,6 +1079,10 @@ data_json = json.dumps({
             'mesNombre': MESES[MES]},
     'kpis': team_kpis,
     'grid': {str(k):v for k,v in grid.items()},
+    'metaDia': {t: {str(d): _js(m) for d, m in x.items()} for t, x in metas_dia.items()},
+    'metaDiaTot': {str(d): _js(m) for d, m in metas_dia_tot.items()},
+    'ritmo': {t: _js(m) for t, m in ritmos.items()},
+    'ritmoTot': _js(ritmo_tot),
     'gridTM': {str(k):v for k,v in gridTM.items()},
     'gridHrs': {str(k):v for k,v in gridHrs.items()},
     'trend': trend_list,
@@ -1604,6 +1640,12 @@ semaforoEl.innerHTML = `
   <div class="semaforo-pill" style="background:${{avgDisp>=92?'#e6f4e8':avgDisp>=60?'#fcf3da':'#fbe6e4'}}"><span style="font-size:13px;font-weight:600;color:${{avgDisp>=92?'#1e6e2c':avgDisp>=60?'#8a6200':'#d8392b'}}">Disp. promedio: ${{avgDisp.toFixed(1)}}%</span></div>
 `;
 
+// ── Ritmo de cierre: m³/día que se piden desde mañana (null = mes o faena cerrada) ──
+// '*' = con tope: la meta del mes pide más de lo que la faena logra en sus mejores días.
+const ritmoVal = r => r ? r[0] : null;
+const ritmoTxt = r => r ? fmt(Math.round(r[0])) + (r[1] ? '*' : '') : '—';
+const TOPE_TXT = '* con tope: lo que la faena logró en los mejores días del último mes. La meta del mes pide más que eso.';
+
 // ── Alertas Ejecutivas ──────────────────────────────────
 const alertas = [];
 const expectedPctDay = (cfg.dd / cfg.dt * 100);
@@ -1635,7 +1677,9 @@ D.kpis.forEach(k => {{
   }} else if (pctProy < 90) {{
     alertas.push({{ tipo: 'advertencia', icono: '⚠️', valor: pctProy,
       titulo: `${{k.t}} — Proyección ajustada: ${{pctProy.toFixed(0)}}% de meta`,
-      detalle: `Necesita ${{fmt(Math.round((k.m - k.a) / Math.max(cfg.dr, 1)))}} m³/día. Actual: ${{fmt(k.p)}} m³/día.`
+      detalle: (r => (!r ? '' : r[1]
+        ? `La meta del mes pide más que sus mejores días. Meta del día con tope: ${{fmt(Math.round(r[0]))}} m³. `
+        : `Necesita ${{fmt(Math.round(r[0]))}} m³/día. `) + `Actual: ${{fmt(k.p)}} m³/día.`)(D.ritmo[k.t])
     }});
   }}
 }});
@@ -1685,23 +1729,14 @@ const totalTeams = D.kpis.length;
 // el 19, dos días en que la faena no puede trabajar por ley. Mismo criterio que DT/DD/DR de
 // compute_kpis.py y que dias_operables() del informe de faena: todos leen feriados.py.
 const FERIADOS_MES = new Set(cfg.fer || []);
-function diasOperablesDesde(d) {{
-  let n = 0;
-  for (let x = d; x <= cfg.dm; x++) if (!FERIADOS_MES.has(x)) n++;
-  return n;
-}}
 
-// META DEL DÍA — UNA SOLA REGLA EN DASHBOARD, PNG DE TELEGRAM E INFORME PDF (César, 2026-10-08):
-// lo que falta ÷ los días operables que quedan desde ese día, con PISO en el plan lineal
-// (meta ÷ días operables). Si vas atrasado sube; si vas adelantado no baja del plan.
+// META DEL DÍA — UNA SOLA REGLA EN DASHBOARD, PNG DE TELEGRAM E INFORME PDF. La calcula
+// meta_dia.py y aquí solo se lee: lo que falta ÷ los días operables que quedan, con PISO en el
+// plan lineal (César, 2026-10-08) y TECHO en lo que la faena logra en sus mejores días.
 // Semáforo DIARIO binario al 95% (regla escrita de Arauco): un 90% todos los días termina el
 // mes en 90%, sin llegar. El 90/60 sigue rigiendo la proyección y el cumplimiento del mes.
-function metaDiaPiso(meta, acumPrev, d) {{
-  if (FERIADOS_MES.has(d)) return 0;
-  const dr = diasOperablesDesde(d);
-  if (dr <= 0 || !meta) return 0;
-  return Math.max((meta - acumPrev) / dr, meta / (cfg.dt || cfg.dm));
-}}
+const metaDelDia = (t, d) => ((D.metaDia[t] || {{}})[d] || [0])[0];
+const conTope = (t, d) => !!((D.metaDia[t] || {{}})[d] || [])[1];
 const DIA_OK = 0.95;
 
 // Team Cards with double-click expand
@@ -1715,14 +1750,14 @@ function showTeamDetail(teamName) {{
   const color = COLORS[i % COLORS.length];
   // "m³/día requerido" = ritmo necesario para cerrar la meta del mes
   const planTeorico = Math.round(k.m / cfg.dt * 10) / 10;         // referencia teórica
-  const planDia = Math.round(Math.max((k.m - k.a) / Math.max(cfg.dr, 1), planTeorico));  // con piso
+  const rit = D.ritmo[teamName];                                  // con piso y techo; null = cerrado
   const avancePlan = Math.round(planTeorico * cfg.dd);
   const difPlan = Math.round(k.a - avancePlan);
   const days = Object.keys(D.grid).map(Number).sort((a,b) => a-b);
 
   const kpis = [
     {{ l:'Meta Mensual', v:fmt(k.m), c:NEUTRAL }},
-    {{ l:'m³/día requerido', v:fmt(planDia), c:planDia>k.p?BAD:NEUTRAL, sub:'para cerrar meta' }},
+    {{ l: rit && rit[1] ? 'Meta del día (con tope)' : 'm³/día requerido', v:ritmoTxt(rit), c:ritmoVal(rit)>k.p?BAD:NEUTRAL, sub:'para cerrar meta' }},
     {{ l:'Total Acumulado', v:fmt(k.a), c:NEUTRAL, bold:true }},
     {{ l:'Prom. diario actual', v:fmt(k.p), c:k.p<planTeorico?BAD:NEUTRAL }},
     {{ l:'Dif. vs Plan', v:fmt(difPlan), c:difPlan<0?BAD:NEUTRAL }},
@@ -1745,9 +1780,8 @@ function showTeamDetail(teamName) {{
   let gridRows = '';
   let acumR = 0;
   days.forEach((d, ri) => {{
-    const acumPrev = acumR;  // acumulado al inicio del día (antes de este día)
     const esFer = FERIADOS_MES.has(d);   // feriado irrenunciable: no se exige producción
-    const planDiaDinamico = Math.round(metaDiaPiso(k.m, acumPrev, d));
+    const planDiaDinamico = Math.round(metaDelDia(teamName, d));
     const v = D.grid[d] ? (D.grid[d][teamName] || 0) : 0;
     acumR += v;
     const dif = v - planDiaDinamico;
@@ -1764,7 +1798,7 @@ function showTeamDetail(teamName) {{
     gridRows += `<tr style="background:${{bg}}">
       <td style="padding:5px 10px;font-weight:700;color:#417505;border-right:1px solid #e2e6ea">${{d}}</td>
       <td style="padding:5px 10px;text-align:right;font-weight:700;font-size:13px;color:${{cellTxt}};border-right:1px solid #e2e6ea">${{v>0?fmt(v):'—'}}</td>
-      <td style="padding:5px 10px;text-align:right;color:#8a949f;border-right:1px solid #e2e6ea">${{fmt(planDiaDinamico)}}</td>
+      <td style="padding:5px 10px;text-align:right;color:#8a949f;border-right:1px solid #e2e6ea">${{fmt(planDiaDinamico)}}${{conTope(teamName, d) ? '*' : ''}}</td>
       <td style="padding:5px 10px;text-align:right;font-weight:600;color:${{v===0?'#8a949f':dif<0?BAD:NEUTRAL}};border-right:1px solid #e2e6ea">${{v>0?fmt(Math.round(dif)):'—'}}</td>
       <td style="padding:5px 10px;text-align:right;font-weight:700;color:#417505;box-shadow:inset 3px 0 0 #417505">${{fmt(Math.round(acumR))}}</td>
     </tr>`;
@@ -1857,6 +1891,7 @@ function showTeamDetail(teamName) {{
           </tr></thead>
           <tbody>${{gridRows}}</tbody>
         </table>
+        ${{days.some(d => conTope(teamName, d)) ? `<div style="font-size:10px;color:#8a949f;margin-top:4px">${{TOPE_TXT}}</div>` : ''}}
       </div>
     </div>`;
 
@@ -1865,12 +1900,7 @@ function showTeamDetail(teamName) {{
   // Línea horizontal del Plan día (teórico)
   const planLine = days.map(() => planTeorico);
   // Línea DINÁMICA del m³/día requerido: se recalcula cada día en base a lo que faltaba ese día
-  let _acum = 0;
-  const reqLine = days.map(d => {{
-    const req = Math.round(metaDiaPiso(k.m, _acum, d));
-    _acum += (D.grid[d]?.[teamName] || 0);
-    return req;
-  }});
+  const reqLine = days.map(d => Math.round(metaDelDia(teamName, d)));
   // Línea de tendencia: promedio móvil últimos 3 días proyectado linealmente
   const realData = days.map(d => D.grid[d]?.[teamName] || 0);
   const tendData = [];
@@ -1891,7 +1921,7 @@ function showTeamDetail(teamName) {{
           borderDash: [0], fill: false, pointRadius: 0, tension: 0.3, order: 1 }},
         {{ label: 'Plan teórico (' + fmt(planTeorico) + ')', data: planLine, type: 'line',
           borderColor: '#8a949f', borderWidth: 1.5, borderDash: [5, 5], fill: false, pointRadius: 0, order: 2 }},
-        {{ label: 'Req. p/ cerrar (' + fmt(planDia) + ')', data: reqLine, type: 'line',
+        {{ label: 'Meta del día (' + ritmoTxt(rit) + ')', data: reqLine, type: 'line',
           borderColor: '#d8392b', borderWidth: 2, borderDash: [2, 3], fill: false, pointRadius: 0, order: 2 }},
       ]
     }},
@@ -1940,7 +1970,7 @@ D.kpis.forEach((k, i) => {{
         <div><span class="label">Brecha</span><br><span class="value" style="color:${{brechaColor}}">${{fmt(k.b)}}</span></div>
         <div><span class="label">Proy.</span><br><span class="value">${{fmt(k.pr)}}</span></div>
         <div><span class="label">m³/hr</span><br><span class="value">${{k.r}}</span></div>
-        <div><span class="label">Ritmo Cierre</span><br><span class="value" style="color:${{(() => {{ const ritmo=Math.round((k.m-k.a)/Math.max(cfg.dr,1)); return ritmo>k.p?BAD:NEUTRAL; }})()}}">${{(() => {{ const ritmo=Math.round((k.m-k.a)/Math.max(cfg.dr,1)); return fmt(ritmo); }})()}} <span style="font-size:9px">m³/d</span></span></div>
+        <div><span class="label">Ritmo Cierre</span><br><span class="value" style="color:${{ritmoVal(D.ritmo[k.t])>k.p?BAD:NEUTRAL}}" title="${{D.ritmo[k.t] && D.ritmo[k.t][1] ? TOPE_TXT : ''}}">${{ritmoTxt(D.ritmo[k.t])}} <span style="font-size:9px">m³/d</span></span></div>
         <div><span class="label">VMA</span><br><span class="value" style="color:var(--primary)">${{k.vma ? k.vma.toFixed(3) : '—'}} <span style="font-size:9px">m³/árb</span></span></div>
       </div>
       <div class="disp-bar" style="background:${{dispBg}}">
@@ -1959,14 +1989,13 @@ D.kpis.forEach((k, i) => {{
   const totalBrecha = Math.round(proyTotal - cfg.tm);
   const totalCiPct = Math.min(proyTotal / cfg.tm * 100, 999);
   const avgRate = (D.kpis.reduce((s,k) => s + k.r, 0) / D.kpis.length).toFixed(1);
-  const ritmoTotal = Math.round((cfg.tm - cfg.ta) / Math.max(cfg.dr, 1));
   const avancePlan = Math.round(cfg.tm / cfg.dt * cfg.dd);
   const difVsPlan = Math.round(cfg.ta - avancePlan);
   const pctG = Math.min(totalCiPct / 100, 1);
   const gColor = pctG >= 0.9 ? '#2e9b3f' : pctG >= 0.7 ? '#e8a200' : '#d8392b';
   const brechaColor = totalBrecha < 0 ? '#FF6B6B' : '#7DCEA0';
   const difColor = difVsPlan < 0 ? '#FF6B6B' : '#7DCEA0';
-  const ritmoColor = ritmoTotal > promDia ? '#FF6B6B' : '#7DCEA0';
+  const ritmoColor = ritmoVal(D.ritmoTot) > promDia ? '#FF6B6B' : '#7DCEA0';
   cardsHtml += `
     <div class="team-card" style="border-color:#1A527644;background:linear-gradient(135deg,#417505 0%,#2a4d07 100%);color:white;max-width:340px;box-shadow:0 4px 12px rgba(26,82,118,0.25)">
       <div class="gauge-container">
@@ -1988,7 +2017,7 @@ D.kpis.forEach((k, i) => {{
         <div><span class="label" style="color:rgba(255,255,255,0.6)">Brecha Proy.</span><br><span class="value" style="color:${{brechaColor}}">${{fmt(totalBrecha)}}</span></div>
         <div><span class="label" style="color:rgba(255,255,255,0.6)">Proy.</span><br><span class="value" style="color:white">${{fmt(Math.round(proyTotal))}}</span></div>
         <div><span class="label" style="color:rgba(255,255,255,0.6)">m³/hr</span><br><span class="value" style="color:white">${{avgRate}}</span></div>
-        <div><span class="label" style="color:rgba(255,255,255,0.6)">Ritmo Cierre</span><br><span class="value" style="color:${{ritmoColor}}">${{fmt(ritmoTotal)}} <span style="font-size:9px">m³/d</span></span></div>
+        <div><span class="label" style="color:rgba(255,255,255,0.6)">Ritmo Cierre</span><br><span class="value" style="color:${{ritmoColor}}">${{ritmoTxt(D.ritmoTot)}} <span style="font-size:9px">m³/d</span></span></div>
       </div>
     </div>`;
 }})();
@@ -2004,13 +2033,8 @@ cardsEl.querySelectorAll('.team-card').forEach(card => {{
 
 // Charts — Producción Diaria con Meta Diaria Móvil
 const trendCtx = document.getElementById('chartTrend').getContext('2d');
-// Meta diaria móvil: (Meta total - Acumulado hasta ayer) / Días restantes
-const metaDiariaMovil = [];
-let acumHastaAyer = 0;
-D.trend.forEach((t, i) => {{
-  metaDiariaMovil.push(Math.round(metaDiaPiso(cfg.tm, acumHastaAyer, t.d)));
-  acumHastaAyer += t.v;
-}});
+// Meta diaria móvil del total: nunca más que la suma de lo que se le pide a cada faena.
+const metaDiariaMovil = D.trend.map(t => Math.round((D.metaDiaTot[t.d] || [0])[0]));
 // Color de barras: verde si supera meta móvil, rojo si no
 const barColors = D.trend.map((t, i) => t.v >= metaDiariaMovil[i] * DIA_OK ? '#27AE60CC' : '#E74C3CCC');
 new Chart(trendCtx, {{
@@ -2085,9 +2109,9 @@ const kpiDefs = [
   {{ label: 'Avance Plan', fn: k => fmt(Math.round(k.m/cfg.dt*cfg.dd)), total: fmt(Math.round(cfg.tm/cfg.dt*cfg.dd)), bg: '#eef1f6' }},
   {{ label: 'Dif. vs Plan', fn: k => {{ const d=Math.round(k.a-(k.m/cfg.dt*cfg.dd)); return fmt(d); }},
     color: k => (k.a-(k.m/cfg.dt*cfg.dd))<0 ? BAD : NEUTRAL, total: fmt(Math.round(cfg.ta-cfg.tm/cfg.dt*cfg.dd)), bg: '#eef1f6' }},
-  {{ label: 'Ritmo Cierre', fn: k => {{ const needed=(k.m-k.a)/Math.max(cfg.dr,1); return fmt(Math.round(needed)); }},
-    color: k => {{ const needed=(k.m-k.a)/Math.max(cfg.dr,1); return needed>k.p ? BAD : NEUTRAL; }},
-    total: fmt(Math.round((cfg.tm-cfg.ta)/Math.max(cfg.dr,1))), bg: '#eef1f6' }},
+  {{ label: 'Ritmo Cierre', fn: k => ritmoTxt(D.ritmo[k.t]),
+    color: k => ritmoVal(D.ritmo[k.t])>k.p ? BAD : NEUTRAL,
+    total: ritmoTxt(D.ritmoTot), bg: '#eef1f6' }},
   {{ label: 'm³/hr Efectiva', fn: k => k.r.toFixed(1), total: totalHrs>0?(cfg.ta/totalHrs).toFixed(1):'—', bg: '#e4f0fb', bold: true }},
   {{ label: 'TM Mant. (hrs)', fn: k => (k.tm/60).toFixed(1),
     color: k => k.tm>2000 ? BAD : NEUTRAL, total: (totalTMmant/60).toFixed(1), bg: '#fbe6e4' }},
@@ -2429,12 +2453,6 @@ const dspEl = document.getElementById('diasSinProdTable');
     if (r >= DIA_OK) return {{bg:'#2e9b3f', label:'ok'}};     // verde — ≥95% de su meta del día
     return {{bg:'#d8392b', label:'bajo'}};                    // rojo — bajo 95%
   }};
-  // Meta del día de CADA faena y CADA día (metaDiaPiso), con lo que llevaba hasta el día anterior.
-  const metaDiaFaena = {{}};
-  TEAMS.forEach(t => {{
-    let ac = 0; metaDiaFaena[t] = {{}};
-    days.forEach(d => {{ metaDiaFaena[t][d] = metaDiaPiso(metaMensual[t], ac, d); ac += (D.grid[d]?.[t] || 0); }});
-  }});
 
   // Alertas: huecos, rachas, bajos
   const huecos = [], bajos = [];
@@ -2476,7 +2494,7 @@ const dspEl = document.getElementById('diasSinProdTable');
   html += `<div style="margin-bottom:10px;display:flex;gap:14px;font-size:11px;color:#55606c;flex-wrap:wrap;align-items:center">
     <span><span style="display:inline-block;width:12px;height:12px;background:#2e9b3f;border-radius:2px;vertical-align:middle;margin-right:4px"></span>≥95% meta día</span>
     <span><span style="display:inline-block;width:12px;height:12px;background:#d8392b;border-radius:2px;vertical-align:middle;margin-right:4px"></span>&lt;95% meta día</span>
-    <span style="color:#8a949f">Meta día = lo que falta ÷ días que quedan, nunca menos que el plan</span>
+    <span style="color:#8a949f">Meta día = lo que falta ÷ días que quedan, nunca menos que el plan ni más que los mejores días de la faena (percentil 90 de 30 días)</span>
     <span><span style="display:inline-block;width:12px;height:12px;background:#8a949f;border-radius:2px;vertical-align:middle;margin-right:4px"></span>Sin registro</span>
     <span><span style="display:inline-block;width:12px;height:12px;background:#d5d9e0;border-radius:2px;vertical-align:middle;margin-right:4px"></span>Feriado</span>
   </div>`;
@@ -2502,7 +2520,7 @@ const dspEl = document.getElementById('diasSinProdTable');
       <td style="padding:4px 8px;font-weight:600;color:#417505;white-space:nowrap;position:sticky;left:0;background:white">${{t.replace('Millalemu ','M')}}</td>`;
     days.forEach(d => {{
       const v = D.grid[d]?.[t] || 0;
-      const md = metaDiaFaena[t][d];
+      const md = metaDelDia(t, d);
       const c = cellColor(v, md, d);
       const tip = FERIADOS_MES.has(d)
         ? `${{t}} · Día ${{d}}: FERIADO IRRENUNCIABLE — no se exige producción`

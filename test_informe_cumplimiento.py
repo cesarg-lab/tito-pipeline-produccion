@@ -180,7 +180,9 @@ import calendar as _cal, re as _re
 _hoy = _dt.utcnow() - _td(hours=4)
 _mk = _hoy.strftime('%Y-%m'); _hd = _hoy.day
 _nm = _cal.monthrange(_hoy.year, _hoy.month)[1]
+from datetime import date as _date
 from feriados import es_feriado as _es_fer
+from meta_dia import meta_dia, techo_dia
 _feriado = lambda d: _es_fer(_hoy.year, _hoy.month, d)
 
 def _amarilla(html):
@@ -210,9 +212,15 @@ for _nom, _ndias in [("NOC al día (trae hoy)", _hd), ("NOC un día atrás", _hd
     # orden: VMA(2) · VOLTEO Saldo,Meta,… (idx 2,3) · MADEREO (idx 8,9) · PROCESADO (idx 15,16)
     _ops = [d for d in range(1, _nm + 1) if not _feriado(d)]
     _quedan = len([d for d in _ops if d >= _esp])
-    _num = lambda t: float(t.replace('.', '').replace(',', '.'))
-    _vol = max((9062 - 200.0 * _ndias) / _quedan, 9062 / len(_ops))
-    _mad = max((8708 - 190.0 * _ndias) / _quedan, 8708 / len(_ops))
+    _num = lambda t: float(t.replace(',', ''))      # la hoja escribe los miles con coma
+    # Con piso en el plan y techo en los mejores días (meta_dia.py): la faena de prueba declara
+    # 200 y 190 m³ parejos, bajo el plan, así que cerca del fin de mes se le pide el plan.
+    def _esperada(meta, por_dia):
+        _pl = meta / len(_ops)
+        _h = {k: por_dia for k in _decl}
+        return meta_dia(meta - por_dia * _ndias, _quedan, _pl,
+                        techo_dia(_h, _date(_hoy.year, _hoy.month, _esp), _pl)).m3
+    _vol, _mad = _esperada(9062, 200.0), _esperada(8708, 190.0)
     eq(f"{_nom} · meta volteo", round(_num(_c[3])), round(_vol))
     eq(f"{_nom} · meta madereo", round(_num(_c[9])), round(_mad))
     eq(f"{_nom} · meta procesado con dato", _c[16] not in ('', '—'), True)

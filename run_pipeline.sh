@@ -51,6 +51,12 @@ echo ""
 echo "▶️  [2.5/9] Archivando mes anterior en el histórico si falta..."
 python3 archivar_mes_anterior.py 2>&1 | tee -a "$LOG_PIPELINE" || echo "  ⚠️  archivar_mes_anterior falló (no crítico, sigue)"
 
+# ── 2.6 Historia diaria del NOC (~2 meses): de ahí sale el techo de la meta del día ──
+# No crítico: sin ella el techo se calcula con lo que haya del mes en curso (ver meta_dia.py).
+echo ""
+echo "▶️  [2.6/9] Bajando la historia diaria para la meta del día..."
+timeout 180 python3 historia_diaria.py 2>&1 | tee -a "$LOG_PIPELINE" || echo "  ⚠️  Sin historia diaria (no crítico, sigue)"
+
 # ── 2.7 KPIs Uso/Ritmo/Carga/VMA + su dashboard (no crítico) ──────────────
 echo ""
 echo "▶️  [2.7/9] Calculando KPIs Uso/Ritmo/Carga/VMA y generando Dashboard_KPIs.html..."
