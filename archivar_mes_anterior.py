@@ -27,7 +27,7 @@ urllib3.disable_warnings()
 BASE_DIR = Path(__file__).parent
 HIST_CSV = BASE_DIR / "historico_cierres_mensuales.csv"
 sys.path.insert(0, str(BASE_DIR))
-from normalizar_produccion import normalizar  # noqa: E402
+from normalizar_produccion import normalizar, faenas_del_mes  # noqa: E402
 
 TEAM_MAP = {
     'S123':'Millalemu 1.1','S58':'Millalemu 1.2','S223':'Millalemu 1.3',
@@ -122,7 +122,7 @@ def cierre(prod, mes, anio, metas):
     _dm = calendar.monthrange(anio, mes)[1]
     dias_hab = sum(1 for d in range(1, _dm + 1) if not es_feriado(anio, mes, d))
     filas = []
-    for t in ORDEN:
+    for t in faenas_del_mes(ORDEN, anio, mes, prod.loc[prod['Vol'] > 0, 'Team'].unique()):
         td = prod[prod['Team'] == t]
         vol = float(td['Vol'].sum()); hrs = float(td['HrsEf'].sum())
         dias = dias_hab; meta = metas[t]

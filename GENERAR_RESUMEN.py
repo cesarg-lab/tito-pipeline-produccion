@@ -21,7 +21,7 @@ CSV_PROD = BASE_DIR / "Base2NOC.csv"
 CSV_TM   = BASE_DIR / "TiemposPerdidos.csv"
 import sys as _sys
 _sys.path.insert(0, str(BASE_DIR))
-from normalizar_produccion import normalizar, dia_en_curso, faena_cerrada  # noqa: E402
+from normalizar_produccion import normalizar, dia_en_curso, faena_cerrada, faenas_del_mes  # noqa: E402
 
 TEAM_MAP = {
     'S123':'M1.1','S58':'M1.2','S223':'M1.3','S246':'M1.4',
@@ -98,6 +98,7 @@ def fmt(n):
     return f"{n:,.0f}".replace(',','.')
 
 def generate():
+    global TEAMS
     # ══════════════════════════════════════════════════════
     # CARGAR DATOS
     # ══════════════════════════════════════════════════════
@@ -161,6 +162,8 @@ def generate():
 
     prod_mes = prod[prod['Fecha_dt'].dt.month == MES]
     tm_mes = tm[tm['Fecha_dt'].dt.month == MES]
+    # Faena cerrada en un mes anterior: no sale ni suma meta este mes.
+    TEAMS = faenas_del_mes(TEAMS, ANIO, MES, prod_mes.loc[prod_mes['Vol'] > 0, 'Team'].unique())
     # Filtrar por equipos del grupo seleccionado
     prod_mes = prod_mes[prod_mes['Team'].isin(TEAMS)]
     tm_mes = tm_mes[tm_mes['Team'].isin(TEAMS)]

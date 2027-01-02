@@ -88,6 +88,22 @@ def faena_cerrada(team: str, anio: int, mes: int, ult_dia_faena=None) -> bool:
     return True
 
 
+def faenas_del_mes(teams, anio: int, mes: int, con_produccion=()) -> list:
+    """Las faenas que cuentan en el mes: fuera las que cerraron en un mes ANTERIOR y no volvieron
+    a producir. El mes en que cierran siguen (tienen producción y meta); desde el siguiente su
+    meta ya no suma al total, que si no quedaba con una brecha imposible de cubrir."""
+    cerradas = faenas_cerradas()
+    con_produccion = {str(t).strip() for t in con_produccion if not pd.isna(t)}
+    out = []
+    for t in teams:
+        corto = "M" + t[len("Millalemu "):] if t.startswith("Millalemu ") else t
+        fin = cerradas.get(corto)
+        if fin is not None and fin < date(anio, mes, 1) and t not in con_produccion:
+            continue
+        out.append(t)
+    return out
+
+
 def _hhmm_a_segundos(valor):
     """Convierte 'HH:MM' o 'H:MM' o 'HH:MM:SS' a segundos enteros."""
     if pd.isna(valor) or valor in ("", None):

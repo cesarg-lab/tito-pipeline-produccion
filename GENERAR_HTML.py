@@ -19,7 +19,7 @@ from datetime import date, datetime
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
-from normalizar_produccion import normalizar, faena_cerrada  # noqa: E402
+from normalizar_produccion import normalizar, faena_cerrada, faenas_del_mes  # noqa: E402
 
 # VMA por faena desde kpis.json (lo genera compute_kpis con árboles del PG;
 # Base2NOC no trae árboles, así la ficha muestra el mismo VMA que la pestaña KPIs).
@@ -353,6 +353,9 @@ prod = prod[prod['Fecha_dt'].dt.month == MES]
 tm = tm[tm['Fecha_dt'].dt.month == MES]
 ANIO = int(prod['Fecha_dt'].dt.year.mode()[0])
 DM = calendar.monthrange(ANIO, MES)[1]
+# Faena cerrada en un mes anterior: no sale ni suma meta este mes.
+TEAMS = faenas_del_mes(TEAMS, ANIO, MES, prod.loc[prod['Vol'] > 0, 'Team'].unique())
+METAS = {t: METAS[t] for t in TEAMS}
 # Feriados irrenunciables (fechas fijas): no se trabaja, no cuentan como día trabajado.
 from feriados import es_feriado
 def _habil(_mes, _dia):

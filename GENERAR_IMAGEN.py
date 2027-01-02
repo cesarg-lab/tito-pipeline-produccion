@@ -22,7 +22,7 @@ BASE_DIR = Path(__file__).parent
 CSV_PROD = BASE_DIR / "Base2NOC.csv"
 CSV_TM   = BASE_DIR / "TiemposPerdidos.csv"
 sys.path.insert(0, str(BASE_DIR))
-from normalizar_produccion import normalizar, dia_en_curso, faena_cerrada  # noqa: E402
+from normalizar_produccion import normalizar, dia_en_curso, faena_cerrada, faenas_del_mes  # noqa: E402
 
 TEAM_MAP = {
     'S123':'Millalemu 1.1','S58':'Millalemu 1.2','S223':'Millalemu 1.3',
@@ -110,6 +110,7 @@ def log(msg):
     print(f"[{ts}] {msg}")
 
 def generate():
+    global TEAMS
     log(f"🖼️  Generando imagen de grilla — grupo: {GRUPO.upper()} ({len(TEAMS)} equipos)...")
 
     prod = pd.read_csv(CSV_PROD, sep=';', encoding='utf-8-sig')
@@ -167,6 +168,9 @@ def generate():
     ANIO = int(prod['Fecha_dt'].dt.year.mode()[0])
     prod = prod[prod['Fecha_dt'].dt.month == MES]
     tm   = tm[tm['Fecha_dt'].dt.month == MES]
+
+    # Faena cerrada en un mes anterior: no sale ni suma meta este mes.
+    TEAMS = faenas_del_mes(TEAMS, ANIO, MES, prod.loc[prod['Vol'] > 0, 'Team'].unique())
 
     DM = calendar.monthrange(ANIO, MES)[1]
     # Días hábiles (regla: faltar no premia; solo descuentan feriados irrenunciables)
