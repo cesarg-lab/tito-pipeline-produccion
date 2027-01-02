@@ -21,7 +21,7 @@ import os
 import sys
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 try:
@@ -385,6 +385,11 @@ def guardar_csv(datos: list, reporte: str, destino: Path):
 # ══════════════════════════════════════════════════════════════════════════════
 # FLUJO PRINCIPAL
 # ══════════════════════════════════════════════════════════════════════════════
+def _en_rango(datos: list, fecha_ini: str, fecha_fin: str) -> list:
+    """Registros cuyo día operativo (hora_inicio) cae en el rango; ver el filtro en main()."""
+    return [r for r in datos if fecha_ini <= str(r.get('hora_inicio', '')).split('T')[0] <= fecha_fin]
+
+
 def main():
     log.info("=" * 60)
     log.info(f"Descarga NOC vía API — {datetime.now().strftime('%d/%m/%Y %H:%M')}")
@@ -412,6 +417,16 @@ def main():
     token = obtener_token_arcgis(session)
 
     datos_bn = descargar_reporte(session, token, "BN", fecha_ini, fecha_fin)
+    # Los primeros días del mes puede no haber producción todavía (01-01-2027, feriado): con el
+    # archivo vacío GENERAR_HTML reventaba y no salía nada. En ese caso se informa el mes
+    # anterior completo, igual que compute_kpis; con el primer folio del mes nuevo se pasa solo.
+    # Solo hasta el día 3: más adelante un mes vacío es una falla del NOC y tiene que avisar.
+    if hoy.day <= 3 and not _en_rango(datos_bn, fecha_ini, fecha_fin):
+        ult_prev = primer_dia - timedelta(days=1)
+        ini_prev, fin_prev = ult_prev.replace(day=1).strftime("%Y-%m-%d"), ult_prev.strftime("%Y-%m-%d")
+        log.info(f"  ℹ️  {fecha_ini[:7]} todavía sin producción: se informa el cierre de {ini_prev[:7]}")
+        fecha_ini, fecha_fin = ini_prev, fin_prev
+        datos_bn = descargar_reporte(session, token, "BN", fecha_ini, fecha_fin)
     bn_ok = False
     if datos_bn:
         # Filtro post-API: descartar registros con día operativo fuera del rango.
